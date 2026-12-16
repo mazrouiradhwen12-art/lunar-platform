@@ -34,7 +34,15 @@
     .feature span{font-size:12px;line-height:1.5;color:var(--muted)}
     footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:46px;color:#8492ac;font-size:12px}
     footer a{color:#aab7ff;text-decoration:none}
-    @media(max-width:680px){header{margin-bottom:55px}.cards{grid-template-columns:1fr}.features{grid-template-columns:1fr}.card{min-height:245px}}
+    .app-welcome{display:none;max-width:650px;margin:5vh auto 0;text-align:center;padding:46px 34px;border:1px solid #33446a;border-radius:28px;background:linear-gradient(145deg,rgba(27,42,76,.96),rgba(16,25,45,.98));box-shadow:0 24px 80px #0005}
+    .app-welcome .check{width:76px;height:76px;margin:0 auto 24px;display:grid;place-items:center;border-radius:25px;background:#263a68;color:#aebaff;font-size:38px}
+    .app-welcome h1{font-size:clamp(34px,6vw,52px);margin:16px 0}
+    .app-welcome p{color:var(--muted);font-size:16px;line-height:1.75;margin:0 auto;max-width:490px}
+    .app-welcome .download{display:inline-flex;margin-top:28px;padding:13px 22px}
+    body.app-mode .hero,body.app-mode .cards,body.app-mode .features,body.app-mode footer,body.app-mode header .tag{display:none}
+    body.app-mode .app-welcome{display:block}
+    body.app-mode header{margin-bottom:20px}
+    @media(max-width:680px){header{margin-bottom:55px}.cards{grid-template-columns:1fr}.features{grid-template-columns:1fr}.card{min-height:245px}.app-welcome{padding:36px 22px}}
   </style>
 </head>
 <body>
@@ -53,9 +61,7 @@
         <div class="card-head"><span class="os-icon">⊞</span><span class="status">AVAILABLE</span></div>
         <h2>Windows</h2>
         <p class="desc">Windows 10 and 11. One installer automatically selects the right 32-bit or 64-bit build. The .NET runtime is included.</p>
-        <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform/releases/latest/download/Lunar-Setup.exe">
-          <span>↓</span> Download for Windows
-        </a>
+        <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform/releases/latest/download/Lunar-Setup.exe"><span>↓</span> Download for Windows</a>
       </article>
       <article class="card">
         <div class="card-head"><span class="os-icon">◈</span><span class="status" style="color:#f4cd83;border-color:#665333">COMING SOON</span></div>
@@ -65,14 +71,27 @@
       </article>
     </section>
     <section class="features" aria-label="Installer details">
-      <div class="feature"><strong>Self-contained</strong><span>No separate .NET installation is needed.</span></div>
+      <div class="feature"><strong>Compact launcher</strong><span>Opens the Lunar website directly in your default browser.</span></div>
       <div class="feature"><strong>Easy to remove</strong><span>Uninstall Lunar from Windows Settings.</span></div>
-      <div class="feature"><strong>Local by design</strong><span>Info Me reads four device details and does not upload them.</span></div>
+      <div class="feature"><strong>Local by design</strong><span>The launcher does not collect or upload device information.</span></div>
     </section>
-    <footer>
-      <span>© Lunar · Work in progress</span>
-      <a href="/">Control Center</a>
-    </footer>
+    <section class="app-welcome" id="appWelcome" aria-live="polite">
+      <div class="check">✓</div>
+      <div class="eyebrow">LUNAR DESKTOP</div>
+      <h1>Thank you for installing Lunar.</h1>
+      <p>Your installation is complete. Thanks for being part of the beginning of Lunar. This is just the start, and more features are on the way.</p>
+      <a class="download" href="/">Visit the download page</a>
+    </section>
+    <footer><span>© Lunar · Work in progress</span><a href="/">Downloads</a></footer>
   </main>
+  <script>
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("source") === "lunar-app") {
+        document.body.classList.add("app-mode");
+        document.title = "Thank you for installing Lunar";
+      }
+    })();
+  </script>
 </body>
 </html>
