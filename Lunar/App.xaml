@@ -1,10 +1,5 @@
 <Application x:Class="Lunar.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="MainWindow.xaml">
-    <Application.Resources>
-        <SolidColorBrush x:Key="Ink" Color="#172033"/>
-        <SolidColorBrush x:Key="Muted" Color="#718096"/>
-        <SolidColorBrush x:Key="Accent" Color="#526DF5"/>
-    </Application.Resources>
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources />
 </Application>
