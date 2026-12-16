@@ -21,13 +21,13 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Publish compact self-contained Windows x64 app
+      - name: Publish self-contained Windows x64 app
         shell: pwsh
-        run: dotnet publish .\Lunar\Lunar.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:TrimMode=full -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-x64
+        run: dotnet publish .\Lunar\Lunar.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-x64
 
-      - name: Publish compact self-contained Windows x86 app
+      - name: Publish self-contained Windows x86 app
         shell: pwsh
-        run: dotnet publish .\Lunar\Lunar.csproj -c Release -r win-x86 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:TrimMode=full -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-x86
+        run: dotnet publish .\Lunar\Lunar.csproj -c Release -r win-x86 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-x86
 
       - name: Install Inno Setup 7
         shell: pwsh
@@ -68,10 +68,11 @@ jobs:
           body: |
             Lunar 1.1.0 for Windows.
 
-            - Compact launcher that opens the official Lunar website in the default browser.
-            - Single-file self-contained build with trimming and compression.
-            - Supports Windows x64 and x86.
-            - Includes a Start menu shortcut, optional desktop shortcut, and uninstaller.
+            - Opens the official Lunar website on launch.
+            - Includes a compact, self-contained launcher.
+            - Bundles the .NET runtime; no separate installation is required.
+            - Adds a Start menu shortcut and optional desktop shortcut.
+            - Includes an uninstaller.
           files: release/Lunar-Setup.exe
           make_latest: true
           fail_on_unmatched_files: true
