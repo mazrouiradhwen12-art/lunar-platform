@@ -1,0 +1,68 @@
+name: Build Lunar for Windows
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish self-contained Windows x64 app
+        shell: pwsh
+        run: dotnet publish .\Lunar\Lunar.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-x64
+
+      - name: Publish self-contained Windows x86 app
+        shell: pwsh
+        run: dotnet publish .\Lunar\Lunar.csproj -c Release -r win-x86 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-x86
+
+      - name: Install Inno Setup 7
+        shell: pwsh
+        run: winget install --id JRSoftware.InnoSetup.7 --exact --silent --accept-package-agreements --accept-source-agreements
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "$env:ProgramFiles(x86)\Inno Setup 7\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found at $iscc" }
+          & $iscc .\installer\Lunar.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+
+      - name: Upload installer as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lunar-Windows-Installer
+          path: release/Lunar-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish latest GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          target_commitish: main
+          name: Lunar 1.0.0
+          body: |
+            Lunar 1.0.0 for Windows.
+
+            - Self-contained installer for Windows x64 and x86.
+            - Includes the .NET runtime; users do not need to install it separately.
+            - Adds a Start menu shortcut and optional desktop shortcut.
+            - Includes an uninstaller.
+            - Info Me reads only the four device details documented in the repository README.
+          files: release/Lunar-Setup.exe
+          make_latest: true
+          fail_on_unmatched_files: true
