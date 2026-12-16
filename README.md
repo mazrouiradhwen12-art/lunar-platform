@@ -1,26 +1,28 @@
 # Lunar
 
-Lunar is a compact Windows launcher built with C# and .NET 10.
-
-## What it does
-
-When opened, Lunar launches the official Lunar website in the user's default browser and then exits. The website displays a short installation thank-you screen when opened through the desktop app.
-
-The launcher does not collect device information, use telemetry, or upload data.
+Lunar is a compact Windows launcher for the official Lunar website.
 
 ## Windows installer
 
-The installer is one file named Lunar-Setup.exe. It installs Lunar for the current Windows user, creates a Start menu shortcut, offers an optional desktop shortcut, and registers an uninstaller.
+The installer is named `Lunar-Setup.exe`. It installs Lunar for the current Windows user, creates a Start menu shortcut, offers an optional desktop shortcut, and registers an uninstaller.
 
-The app is published as a self-contained, trimmed, compressed single-file application for Windows x64 and x86. The .NET runtime is bundled.
+When launched, Lunar opens the official website in the default browser and shows the welcome screen. The launcher does not collect or transmit device information.
+
+The app is published as a self-contained Windows x64 and x86 application. The .NET runtime is bundled.
 
 ## Build and release
 
-Pushing to main runs the Windows packaging workflow. It publishes both architectures, builds the installer with Inno Setup, and attaches Lunar-Setup.exe to GitHub release v1.1.0.
+Pushing to `main` runs the Windows packaging workflow. It publishes both architectures, builds the installer with Inno Setup, and attaches the installer to the GitHub release.
 
-Latest installer URL:
+Latest installer:
 https://github.com/mazrouiradhwen12-art/lunar-platform/releases/latest/download/Lunar-Setup.exe
 
 ## Website
 
-website/index.html is the public download page. It can be deployed to the existing Cloudflare Worker using Wrangler. The app opens the same site with the query parameter ?source=lunar-app to display the installation welcome screen.
+https://quiet-pine-4913.mazroui-radhwen12.workers.dev/
+
+The special welcome screen is selected by the `?source=lunar-app` query parameter. This is a convenience view, not secure proof of installation: anyone can copy the URL.
+
+## Privacy
+
+The launcher only opens the website. It does not read hardware details, collect telemetry, or upload device information.
