@@ -34,64 +34,74 @@
     .feature span{font-size:12px;line-height:1.5;color:var(--muted)}
     footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:46px;color:#8492ac;font-size:12px}
     footer a{color:#aab7ff;text-decoration:none}
-    .app-welcome{display:none;max-width:650px;margin:5vh auto 0;text-align:center;padding:46px 34px;border:1px solid #33446a;border-radius:28px;background:linear-gradient(145deg,rgba(27,42,76,.96),rgba(16,25,45,.98));box-shadow:0 24px 80px #0005}
-    .app-welcome .check{width:76px;height:76px;margin:0 auto 24px;display:grid;place-items:center;border-radius:25px;background:#263a68;color:#aebaff;font-size:38px}
-    .app-welcome h1{font-size:clamp(34px,6vw,52px);margin:16px 0}
-    .app-welcome p{color:var(--muted);font-size:16px;line-height:1.75;margin:0 auto;max-width:490px}
-    .app-welcome .download{display:inline-flex;margin-top:28px;padding:13px 22px}
-    body.app-mode .hero,body.app-mode .cards,body.app-mode .features,body.app-mode footer,body.app-mode header .tag{display:none}
-    body.app-mode .app-welcome{display:block}
-    body.app-mode header{margin-bottom:20px}
-    @media(max-width:680px){header{margin-bottom:55px}.cards{grid-template-columns:1fr}.features{grid-template-columns:1fr}.card{min-height:245px}.app-welcome{padding:36px 22px}}
+    .thanks{min-height:72vh;display:grid;place-items:center;text-align:center}
+    .thanks-card{width:min(620px,100%);padding:48px 28px;border:1px solid #344365;border-radius:26px;background:linear-gradient(150deg,rgba(27,41,72,.96),rgba(15,24,43,.98));box-shadow:0 24px 80px #0005}
+    .thanks-icon{width:72px;height:72px;margin:0 auto 24px;display:grid;place-items:center;border-radius:23px;background:#253665;color:#aebaff;font-size:34px}
+    .thanks h1{font-size:clamp(34px,7vw,52px);margin:18px 0 14px}
+    .thanks p{color:var(--muted);line-height:1.75;font-size:15px;margin:0 auto;max-width:470px}
+    .thanks .download{display:inline-flex;margin-top:28px;padding:12px 20px}
+    [hidden]{display:none!important}
+    @media(max-width:680px){header{margin-bottom:55px}.cards{grid-template-columns:1fr}.features{grid-template-columns:1fr}.card{min-height:245px}.thanks-card{padding:38px 20px}}
   </style>
 </head>
 <body>
   <main class="wrap">
     <header>
       <div class="brand"><span class="moon">☾</span><span>LUNAR</span></div>
-      <span class="tag">OFFICIAL DOWNLOADS</span>
+      <span class="tag" id="headerTag">OFFICIAL DOWNLOADS</span>
     </header>
-    <section class="hero">
-      <div class="eyebrow">LUNAR DESKTOP</div>
-      <h1>One app. Your device.</h1>
-      <p class="sub">A lightweight desktop experience, designed to run locally. Download the installer for your operating system.</p>
+
+    <section id="downloads">
+      <section class="hero">
+        <div class="eyebrow">LUNAR DESKTOP</div>
+        <h1>One app. Your device.</h1>
+        <p class="sub">A lightweight desktop experience, designed to run locally. Download the installer for your operating system.</p>
+      </section>
+      <section class="cards" aria-label="Available downloads">
+        <article class="card">
+          <div class="card-head"><span class="os-icon">⊞</span><span class="status">AVAILABLE</span></div>
+          <h2>Windows</h2>
+          <p class="desc">Windows 10 and 11. One installer automatically selects the right 32-bit or 64-bit build. The .NET runtime is included.</p>
+          <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform/releases/latest/download/Lunar-Setup.exe"><span>↓</span> Download for Windows</a>
+        </article>
+        <article class="card">
+          <div class="card-head"><span class="os-icon">◈</span><span class="status" style="color:#f4cd83;border-color:#665333">COMING SOON</span></div>
+          <h2>Fedora / Nobara</h2>
+          <p class="desc">An RPM package is planned. The Linux build will be published here when it is ready.</p>
+          <span class="download disabled" aria-disabled="true">RPM package not available yet</span>
+        </article>
+      </section>
+      <section class="features" aria-label="Installer details">
+        <div class="feature"><strong>Self-contained</strong><span>No separate .NET installation is needed.</span></div>
+        <div class="feature"><strong>Easy to remove</strong><span>Uninstall Lunar from Windows Settings.</span></div>
+        <div class="feature"><strong>Local by design</strong><span>The app opens this website and does not send device data.</span></div>
+      </section>
     </section>
-    <section class="cards" aria-label="Available downloads">
-      <article class="card">
-        <div class="card-head"><span class="os-icon">⊞</span><span class="status">AVAILABLE</span></div>
-        <h2>Windows</h2>
-        <p class="desc">Windows 10 and 11. One installer automatically selects the right 32-bit or 64-bit build. The .NET runtime is included.</p>
-        <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform/releases/latest/download/Lunar-Setup.exe"><span>↓</span> Download for Windows</a>
-      </article>
-      <article class="card">
-        <div class="card-head"><span class="os-icon">◈</span><span class="status" style="color:#f4cd83;border-color:#665333">COMING SOON</span></div>
-        <h2>Fedora / Nobara</h2>
-        <p class="desc">An RPM package is planned. The Linux build will be published here when it is ready.</p>
-        <span class="download disabled" aria-disabled="true">RPM package not available yet</span>
-      </article>
+
+    <section id="appThanks" class="thanks" hidden>
+      <div class="thanks-card">
+        <div class="thanks-icon">✓</div>
+        <div class="eyebrow">LUNAR DESKTOP</div>
+        <h1>Thank you for installing Lunar.</h1>
+        <p>We're glad you gave Lunar a try. This small project is just getting started, and your support means a lot. Welcome aboard.</p>
+        <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform">Explore the project</a>
+      </div>
     </section>
-    <section class="features" aria-label="Installer details">
-      <div class="feature"><strong>Compact launcher</strong><span>Opens the Lunar website directly in your default browser.</span></div>
-      <div class="feature"><strong>Easy to remove</strong><span>Uninstall Lunar from Windows Settings.</span></div>
-      <div class="feature"><strong>Local by design</strong><span>The launcher does not collect or upload device information.</span></div>
-    </section>
-    <section class="app-welcome" id="appWelcome" aria-live="polite">
-      <div class="check">✓</div>
-      <div class="eyebrow">LUNAR DESKTOP</div>
-      <h1>Thank you for installing Lunar.</h1>
-      <p>Your installation is complete. Thanks for being part of the beginning of Lunar. This is just the start, and more features are on the way.</p>
-      <a class="download" href="/">Visit the download page</a>
-    </section>
-    <footer><span>© Lunar · Work in progress</span><a href="/">Downloads</a></footer>
+
+    <footer>
+      <span>© Lunar · Work in progress</span>
+      <a href="https://github.com/mazrouiradhwen12-art/lunar-platform">GitHub project</a>
+    </footer>
   </main>
   <script>
-    (() => {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("source") === "lunar-app") {
-        document.body.classList.add("app-mode");
-        document.title = "Thank you for installing Lunar";
-      }
-    })();
+    // This is a convenience view, not proof of installation: the query parameter can be copied.
+    const openedFromApp = new URLSearchParams(location.search).get("source") === "lunar-app";
+    if (openedFromApp) {
+      document.getElementById("downloads").hidden = true;
+      document.getElementById("appThanks").hidden = false;
+      document.getElementById("headerTag").textContent = "WELCOME";
+      document.title = "Welcome to Lunar";
+    }
   </script>
 </body>
 </html>
