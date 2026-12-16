@@ -36,7 +36,7 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          $iscc = "$env:ProgramFiles(x86)\Inno Setup 7\ISCC.exe"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe"
           if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found at $iscc" }
           & $iscc .\installer\Lunar.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
