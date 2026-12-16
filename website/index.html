@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10172b">
+  <meta name="description" content="Download Lunar for Windows. A lightweight desktop app with a self-contained installer.">
+  <title>Lunar — Downloads</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1020;--panel:#131c31;--line:#25314b;--muted:#9aa8c2;--text:#f4f6ff;--accent:#7185ff;--accent2:#526df5}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#1d2b54 0%,var(--bg) 58%);font-family:Inter,"Segoe UI",Arial,sans-serif;color:var(--text)}
+    .wrap{width:min(980px,calc(100% - 32px));margin:0 auto;padding:30px 0 64px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:80px}
+    .brand{display:flex;align-items:center;gap:12px;font-weight:750;letter-spacing:.14em}
+    .moon{width:38px;height:38px;display:grid;place-items:center;border-radius:13px;background:linear-gradient(140deg,#8091ff,#5364db);font-size:23px}
+    .tag{font-size:11px;color:#aab7d2;border:1px solid #35415f;border-radius:999px;padding:8px 12px;letter-spacing:.12em}
+    .hero{text-align:center;max-width:700px;margin:0 auto 54px}
+    .eyebrow{font-size:11px;letter-spacing:.2em;color:#a7b5ff;font-weight:750}
+    h1{font-size:clamp(42px,8vw,70px);letter-spacing:-.055em;line-height:1;margin:18px 0}
+    .sub{font-size:17px;line-height:1.7;color:var(--muted);max-width:610px;margin:0 auto}
+    .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+    .card{background:linear-gradient(150deg,rgba(24,36,62,.94),rgba(17,26,45,.96));border:1px solid var(--line);border-radius:24px;padding:28px;min-height:270px;display:flex;flex-direction:column}
+    .card-head{display:flex;justify-content:space-between;align-items:center}
+    .os-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:14px;background:#202e50;font-size:20px}
+    .status{font-size:10px;letter-spacing:.12em;color:#8ef0c2;border:1px solid #2e6559;border-radius:999px;padding:7px 10px}
+    h2{font-size:23px;margin:22px 0 8px;letter-spacing:-.02em}
+    .desc{color:var(--muted);line-height:1.6;font-size:14px;margin:0 0 22px}
+    .download{margin-top:auto;display:flex;justify-content:center;align-items:center;gap:10px;text-decoration:none;background:linear-gradient(135deg,var(--accent),var(--accent2));color:white;border-radius:13px;padding:15px 18px;font-size:14px;font-weight:750;transition:transform .15s,filter .15s}
+    .download:hover{transform:translateY(-2px);filter:brightness(1.08)}
+    .disabled{background:#26324b;color:#8794ad;cursor:not-allowed}
+    .features{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 0}
+    .feature{border:1px solid var(--line);background:rgba(19,28,49,.55);border-radius:16px;padding:17px}
+    .feature strong{display:block;font-size:13px;margin-bottom:6px}
+    .feature span{font-size:12px;line-height:1.5;color:var(--muted)}
+    footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:46px;color:#8492ac;font-size:12px}
+    footer a{color:#aab7ff;text-decoration:none}
+    @media(max-width:680px){header{margin-bottom:55px}.cards{grid-template-columns:1fr}.features{grid-template-columns:1fr}.card{min-height:245px}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="brand"><span class="moon">☾</span><span>LUNAR</span></div>
+      <span class="tag">OFFICIAL DOWNLOADS</span>
+    </header>
+    <section class="hero">
+      <div class="eyebrow">LUNAR DESKTOP</div>
+      <h1>One app. Your device.</h1>
+      <p class="sub">A lightweight desktop experience, designed to run locally. Download the installer for your operating system.</p>
+    </section>
+    <section class="cards" aria-label="Available downloads">
+      <article class="card">
+        <div class="card-head"><span class="os-icon">⊞</span><span class="status">AVAILABLE</span></div>
+        <h2>Windows</h2>
+        <p class="desc">Windows 10 and 11. One installer automatically selects the right 32-bit or 64-bit build. The .NET runtime is included.</p>
+        <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform/releases/latest/download/Lunar-Setup.exe">
+          <span>↓</span> Download for Windows
+        </a>
+      </article>
+      <article class="card">
+        <div class="card-head"><span class="os-icon">◈</span><span class="status" style="color:#f4cd83;border-color:#665333">COMING SOON</span></div>
+        <h2>Fedora / Nobara</h2>
+        <p class="desc">An RPM package is planned. The Linux build will be published here when it is ready.</p>
+        <span class="download disabled" aria-disabled="true">RPM package not available yet</span>
+      </article>
+    </section>
+    <section class="features" aria-label="Installer details">
+      <div class="feature"><strong>Self-contained</strong><span>No separate .NET installation is needed.</span></div>
+      <div class="feature"><strong>Easy to remove</strong><span>Uninstall Lunar from Windows Settings.</span></div>
+      <div class="feature"><strong>Local by design</strong><span>Info Me reads four device details and does not upload them.</span></div>
+    </section>
+    <footer>
+      <span>© Lunar · Work in progress</span>
+      <a href="/">Control Center</a>
+    </footer>
+  </main>
+</body>
+</html>
