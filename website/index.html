@@ -39,7 +39,11 @@
     .thanks-icon{width:72px;height:72px;margin:0 auto 24px;display:grid;place-items:center;border-radius:23px;background:#253665;color:#aebaff;font-size:34px}
     .thanks h1{font-size:clamp(34px,7vw,52px);margin:18px 0 14px}
     .thanks p{color:var(--muted);line-height:1.75;font-size:15px;margin:0 auto;max-width:470px}
-    .thanks .download{display:inline-flex;margin-top:28px;padding:12px 20px}
+    .thanks .download{display:inline-flex;margin-top:0;padding:12px 20px}
+    .thanks-actions{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:28px}
+    .uninstall{display:inline-flex;justify-content:center;align-items:center;padding:12px 20px;border:1px solid #754555;border-radius:13px;background:rgba(95,40,58,.18);color:#ffc1cf;text-decoration:none;font-size:13px;font-weight:750;transition:background .15s,transform .15s}
+    .uninstall:hover{background:rgba(125,48,70,.36);transform:translateY(-1px)}
+    .uninstall-note{margin:0 auto!important;font-size:12px!important;line-height:1.55!important;color:#9aa8c2!important;max-width:430px!important}
     [hidden]{display:none!important}
     @media(max-width:680px){header{margin-bottom:55px}.cards{grid-template-columns:1fr}.features{grid-template-columns:1fr}.card{min-height:245px}.thanks-card{padding:38px 20px}}
   </style>
@@ -84,7 +88,11 @@
         <div class="eyebrow">LUNAR DESKTOP</div>
         <h1>Thank you for installing Lunar.</h1>
         <p>We're glad you gave Lunar a try. This small project is just getting started, and your support means a lot. Welcome aboard.</p>
-        <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform">Explore the project</a>
+        <div class="thanks-actions">
+          <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform">Explore the project</a>
+          <a class="uninstall" href="lunar://uninstall">Uninstall Lunar from this PC</a>
+          <p class="uninstall-note">Windows will ask for two separate confirmations. Only registered Lunar uninstallers for this Windows account will be started.</p>
+        </div>
       </div>
     </section>
 

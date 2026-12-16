@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: lunar-windows-main
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
@@ -21,13 +25,26 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Publish self-contained Windows x64 app
-        shell: pwsh
-        run: dotnet publish .\Lunar\Lunar.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-x64
+      - name: Set up MSVC for Native AOT
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
-      - name: Publish self-contained Windows x86 app
+      - name: Publish compact native Windows x64 app
         shell: pwsh
-        run: dotnet publish .\Lunar\Lunar.csproj -c Release -r win-x86 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-x86
+        run: dotnet publish .\Lunar\Lunar.csproj -c Release -r win-x64 --self-contained true -p:PublishAot=true -p:IlcOptimizationPreference=Size -p:StripSymbols=true -p:DebugType=None -p:DebugSymbols=false -o .\publish\win-x64
+
+      - name: Verify native executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path .\publish\win-x64\Lunar.exe)) {
+            throw "Native Lunar.exe was not produced"
+          }
+          $size = (Get-Item .\publish\win-x64\Lunar.exe).Length
+          Write-Host "Native Lunar.exe size: $size bytes"
+          if ($size -gt 15000000) {
+            Write-Warning "The native launcher is larger than expected."
+          }
 
       - name: Install Inno Setup 7
         shell: pwsh
@@ -59,20 +76,22 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish latest GitHub release
+      - name: Publish Lunar 1.2.0 release
+        if: contains(github.event.head_commit.message, '[release]')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
+          tag_name: v1.2.0
           target_commitish: main
-          name: Lunar 1.1.0
+          name: Lunar 1.2.0
           body: |
-            Lunar 1.1.0 for Windows.
+            Lunar 1.2.0 for Windows x64.
 
-            - Opens the official Lunar website on launch.
-            - Includes a compact, self-contained launcher.
-            - Bundles the .NET runtime; no separate installation is required.
-            - Adds a Start menu shortcut and optional desktop shortcut.
-            - Includes an uninstaller.
+            - Replaces the .NET/WPF launcher with a compact native AOT executable.
+            - Includes no external .NET runtime.
+            - Adds an uninstall control to the in-app welcome page.
+            - Requires two Windows confirmations before uninstalling.
+            - Removes registered Lunar installations for the current Windows account only.
+            - Does not delete arbitrary folders, personal files, or other applications.
           files: release/Lunar-Setup.exe
           make_latest: true
           fail_on_unmatched_files: true
