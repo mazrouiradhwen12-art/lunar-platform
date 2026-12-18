@@ -89,7 +89,7 @@ public sealed class PackageInstaller
                 await windowsInstallerProcess.WaitForExitAsync(cancellationToken);
                 return windowsInstallerProcess.ExitCode == 0
                     ? "Installazione Windows completata."
-                    : "Il setup Windows è terminato con codice " + process.ExitCode + ".";
+                    : "Il setup Windows è terminato con codice " + windowsInstallerProcess.ExitCode + ".";
             }
             return "Pacchetto RPM scaricato e verificato. Windows non può installare un pacchetto RPM.";
         }
@@ -110,7 +110,7 @@ public sealed class PackageInstaller
                 await wineInstallerProcess.WaitForExitAsync(cancellationToken);
                 return wineInstallerProcess.ExitCode == 0
                     ? "Installazione tramite Wine completata. Verifica l'avvio del programma."
-                    : "Wine ha terminato con codice " + process.ExitCode + ". Consulta la guida di compatibilità.";
+                    : "Wine ha terminato con codice " + wineInstallerProcess.ExitCode + ". Consulta la guida di compatibilità.";
             }
 
             var pkexec = FindExecutable("pkexec");
@@ -122,12 +122,12 @@ public sealed class PackageInstaller
             install.ArgumentList.Add("install");
             install.ArgumentList.Add("--assumeyes");
             install.ArgumentList.Add(downloadedFile);
-            using var wineInstallerProcess = Process.Start(install)
+            using var rpmInstallerProcess = Process.Start(install)
                 ?? throw new InvalidOperationException("Non è stato possibile avviare il gestore pacchetti.");
-            await wineInstallerProcess.WaitForExitAsync(cancellationToken);
-            return wineInstallerProcess.ExitCode == 0
+            await rpmInstallerProcess.WaitForExitAsync(cancellationToken);
+            return rpmInstallerProcess.ExitCode == 0
                 ? "Installazione RPM completata."
-                : "Il gestore pacchetti ha terminato con codice " + process.ExitCode + ". Controlla la richiesta di autorizzazione e i dettagli del pacchetto.";
+                : "Il gestore pacchetti ha terminato con codice " + rpmInstallerProcess.ExitCode + ". Controlla la richiesta di autorizzazione e i dettagli del pacchetto.";
         }
 
         return "Sistema operativo non supportato per l'installazione automatica.";
