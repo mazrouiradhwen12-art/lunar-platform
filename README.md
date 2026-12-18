@@ -9,7 +9,7 @@ Lunar è un Software Center desktop con catalogo centrale e sito amministrativo.
 - `desktop/packaging/`: definizione RPM, launcher menu e icona Linux.
 - `worker/`: API Cloudflare Workers, sessioni amministrative e accesso a D1/GitHub Releases.
 - `website/`: sito pubblico, Store web e pannello amministrativo.
-- `.github/workflows/build-desktop.yml`: controlli web/API/SQL e pipeline di build Windows e RPM.
+- `.github/workflows/build-desktop.yml`: controlli web/API/SQL, sei test di regressione Worker, controlli delle route Store e pipeline di build Windows e RPM.
 
 La versione Windows 1.2.0 e il tag originale restano intatti su `main`. Lo sviluppo v2 si trova nella branch `rebuild/lunar-platform-v2` e nella pull request draft #1.
 
@@ -41,7 +41,9 @@ npm install
 npm run dev
 ```
 
-Il Worker serve il sito statico dalla cartella `website/` e gestisce gli endpoint `/api/*`. Le pagine del sito sono raggiungibili tramite hash; il pannello admin è all'indirizzo `/?admin`.
+Il Worker serve il sito statico dalla cartella `website/` e gestisce gli endpoint `/api/*`. Le pagine Home, Presentazione, Store, Download, Installazione e Supporto sono raggiungibili dal menu; il pannello admin è all'indirizzo `/?admin`.
+
+Per eseguire i test del Worker da `worker/`: `npm test`.
 
 ## Configurazione produzione Cloudflare
 
@@ -93,17 +95,23 @@ La pagina Download v2 cerca la release configurata con tag `v2.0.0`. La release 
 
 ## Stato verificato — 18 dicembre 2026
 
-La pipeline GitHub Actions per il commit `96c17691772fa973c26d9bd023514e38d0c80e8c` è terminata con successo sia sull'evento push sia sulla pull request. Sono stati completati:
+La pipeline GitHub Actions sul commit `5354ff45591321e27048e0c00c48829c24206c30` è terminata con successo sull'evento push. La pipeline della pull request è stata avviata sullo stesso commit ed è in verifica conclusiva.
 
-- build self-contained Windows x64 e creazione di `Lunar-Setup.exe` con Inno Setup;
-- build self-contained Linux x86_64 e pacchetto `lunar-2.0.0-1.x86_64.rpm`;
-- verifica SHA-256 di entrambi gli artefatti;
-- controllo della firma RPM con `rpm --checksig` e verifica dei file inclusi;
-- controllo sintattico del sito e del Worker, bundling Wrangler in dry-run e validazione SQL della migrazione.
+Controlli completati:
+- sintassi JavaScript, configurazione Wrangler e bundling Worker in dry-run;
+- sei test di regressione Worker: D1 health, errore D1, catalogo, admin senza sessione, protezione cross-origin e blocco delle sovrascritture;
+- verifica dei link desktop/mobile e delle route Store;
+- applicazione della migrazione D1 a un database SQLite temporaneo;
+- build self-contained Windows x64, creazione di `Lunar-Setup.exe` e checksum;
+- build self-contained Linux x86_64, creazione RPM, checksum, controllo `rpm --checksig` e file inclusi.
 
-Gli artefatti CI sono stati scaricati e le checksum sono state verificate nuovamente. Questo dimostra che i pacchetti sono stati generati correttamente, non che siano già stati collaudati su un PC Windows o su Fedora/Nobara.
+Gli artefatti di questa build sono disponibili nella run GitHub Actions:
+- [Build push 5354ff4](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50355735942)
+- [Build pull request 5354ff4](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50355751633)
 
-### Operazioni ancora necessarie prima della pubblicazione
+Il successo CI dimostra che sorgenti e pacchetti vengono compilati e verificati nei runner GitHub. Non equivale a test d'installazione su un PC Windows o Fedora/Nobara reale.
+
+### Operazioni ancora necessarie prima della pubblicazione stabile
 
 1. Provare installazione, avvio, aggiornamento e disinstallazione su Windows 10/11 e Fedora/Nobara reali.
 2. Verificare account e target Cloudflare, applicare la migrazione D1 remota e configurare i segreti `ADMIN_TOKEN` e `SESSION_SECRET` (ed eventualmente `GITHUB_TOKEN` per repository privato).
@@ -111,4 +119,4 @@ Gli artefatti CI sono stati scaricati e le checksum sono state verificate nuovam
 4. Creare la release GitHub `v2.0.0` con gli asset binari originali `Lunar-Setup.exe` e `lunar-2.0.0-1.x86_64.rpm`, includendo i relativi checksum. La pagina Download resta correttamente disattivata finché la release non esiste.
 5. Completare il test del flusso di pubblicazione dal pannello admin allo Store desktop e web.
 
-La pull request #1 è ancora in bozza e `main` non è stato modificato da questa ricostruzione. Non dichiarare Lunar 2.0 pubblicato finché i passaggi sopra non sono completati. La firma Authenticode Windows non è configurata e non si deve promettere l'assenza di avvisi SmartScreen.
+La pull request #1 resta in bozza e `main` non è stato modificato da questa ricostruzione. Non dichiarare Lunar 2.0 pubblicato finché i passaggi sopra non sono completati. La firma Authenticode Windows non è configurata e non si deve promettere l'assenza di avvisi SmartScreen.
