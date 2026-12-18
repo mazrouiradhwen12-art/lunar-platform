@@ -1,14 +1,6 @@
 name: Build and verify Lunar v2
 
 on:
-  push:
-    branches: [ "rebuild/lunar-platform-v2" ]
-    paths:
-      - "desktop/**"
-      - "installer/**"
-      - "worker/**"
-      - "website/**"
-      - ".github/workflows/build-desktop.yml"
   pull_request:
     branches: [ "main" ]
     paths:
@@ -23,8 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: lunar-v2-checks
-  cancel-in-progress: true
+  group: lunar-v2-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   validate:
