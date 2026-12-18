@@ -35,4 +35,6 @@ Settings, favorites, download history, installed-version records and catalog cac
 - A Windows EXE selected on Linux can be started with Wine when Wine is already installed.
 - Lunar does not install Wine or silently install updates.
 
+Automatic update mode checks the catalog every six hours while Lunar is open and shows an in-app notification. It never downloads or installs an update without the user's confirmation.
+
 The current implementation is a development build. Test upgrades, cancellation, package rollback, and real installs on disposable Windows and Fedora/Nobara test environments before publishing a stable release.
