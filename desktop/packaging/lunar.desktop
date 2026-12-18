@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lunar
+GenericName=Software Center
+Comment=Discover and install applications
+Exec=/opt/lunar/Lunar
+Icon=lunar
+Terminal=false
+Categories=Utility;System;
+StartupNotify=true
+StartupWMClass=Lunar
