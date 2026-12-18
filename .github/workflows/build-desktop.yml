@@ -1,4 +1,5 @@
 name: Build and verify Lunar v2
+run-name: Lunar v2 verification · ${{ github.event.pull_request.number || github.ref }}
 
 on:
   pull_request:
