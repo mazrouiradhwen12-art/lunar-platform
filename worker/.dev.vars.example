@@ -1,0 +1,6 @@
+# Copy this file to .dev.vars for local development.
+# Use long random values. Never commit your real .dev.vars.
+ADMIN_TOKEN="replace-with-a-long-random-admin-token"
+SESSION_SECRET="replace-with-at-least-32-random-characters"
+# Optional. For private repositories only; store this in Worker secrets in production.
+# GITHUB_TOKEN="github-token-with-read-only-release-access"
