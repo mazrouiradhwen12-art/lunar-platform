@@ -194,7 +194,14 @@ async function requireAdmin(request, env) {
 async function handleApi(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
-  if (path === "/api/health") return json({ ok: true, service: "lunar-platform-api", version: 2 });
+  if (path === "/api/health") {
+    try {
+      await env.DB.prepare("SELECT COUNT(*) AS count FROM lunar_apps_v2").first();
+      return json({ ok: true, service: "lunar-platform-api", version: 2, database: "connected" });
+    } catch {
+      return json({ ok: false, service: "lunar-platform-api", database: "unavailable" }, 503);
+    }
+  }
   if (path === "/api/catalog" && request.method === "GET") {
     try {
       const result = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published' ORDER BY name COLLATE NOCASE").all();
@@ -302,8 +309,12 @@ async function handleApi(request, env) {
         return json({ error: "Per pubblicare serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma compatibile." }, 400);
       }
     }
+    const existing = await env.DB.prepare("SELECT id FROM lunar_apps_v2 WHERE id = ?").bind(id).first();
+    if (existing) {
+      return json({ error: "Esiste già un'applicazione con questo identificativo. Apri la scheda esistente e usa Modifica." }, 409);
+    }
     const encoded = JSON.stringify(manifest);
-    await env.DB.prepare("INSERT INTO lunar_apps_v2 (id, name, category, version, status, manifest_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, version=excluded.version, status=excluded.status, manifest_json=excluded.manifest_json, updated_at=CURRENT_TIMESTAMP")
+    await env.DB.prepare("INSERT INTO lunar_apps_v2 (id, name, category, version, status, manifest_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
       .bind(id, manifest.name, manifest.category, manifest.version, manifest.status, encoded).run();
     return json({ ok: true, id, manifest });
   }
