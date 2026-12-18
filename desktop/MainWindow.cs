@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
 using Lunar.Desktop.Services;
 using System.Reflection;
@@ -321,12 +322,21 @@ public sealed class MainWindow : Window
     {
         var content = new StackPanel { Spacing = 9 };
         var identity = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        identity.Children.Add(new Border
+        var iconFallback = new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(app.Name) ? "L" : app.Name[..1].ToUpperInvariant(),
+            FontSize = 17, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#52606B"),
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
+        };
+        var iconContainer = new Border
         {
             Width = 42, Height = 42, CornerRadius = new CornerRadius(9),
             Background = Brush.Parse("#E8EDF2"),
-            Child = new TextBlock { Text = string.IsNullOrWhiteSpace(app.Name) ? "L" : app.Name[..1].ToUpperInvariant(), FontSize = 17, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#52606B"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }
-        });
+            ClipToBounds = true,
+            Child = iconFallback
+        };
+        identity.Children.Add(iconContainer);
+        _ = LoadRemoteImageIntoAsync(iconContainer, app.Graphics.Icon);
         var titleStack = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         titleStack.Children.Add(Heading(app.Name, 15));
         titleStack.Children.Add(Label(string.Join(" · ", new[] { app.Category, app.Developer, string.IsNullOrWhiteSpace(app.Version) ? "" : "v" + app.Version }.Where(x => !string.IsNullOrWhiteSpace(x))), 10, "#77818B"));
@@ -376,6 +386,10 @@ public sealed class MainWindow : Window
     private async void OpenDetails(LunarApp app)
     {
         var stack = new StackPanel { Spacing = 12, Margin = new Thickness(22) };
+        var banner = await LoadRemoteImageAsync(
+            string.IsNullOrWhiteSpace(app.Graphics.Banner) ? app.Graphics.Cover : app.Graphics.Banner,
+            500, 140);
+        if (banner is not null) stack.Children.Add(banner);
         stack.Children.Add(Heading(app.Name, 23));
         stack.Children.Add(Label(string.Join(" · ", new[] { app.Developer, app.Category, app.Version }.Where(x => !string.IsNullOrWhiteSpace(x))), 10, "#687385"));
         stack.Children.Add(Body(app.Description));
@@ -384,6 +398,39 @@ public sealed class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(app.Guides.Windows.Instructions)) { stack.Children.Add(Heading("Guida Windows", 14)); stack.Children.Add(Body(app.Guides.Windows.Instructions)); }
         if (!string.IsNullOrWhiteSpace(app.Guides.Wine.Instructions)) { stack.Children.Add(Heading("Guida Wine", 14)); stack.Children.Add(Body(app.Guides.Wine.Instructions)); }
         if (!string.IsNullOrWhiteSpace(app.Guides.LinuxGui.Instructions)) { stack.Children.Add(Heading("Guida Linux", 14)); stack.Children.Add(Body(app.Guides.LinuxGui.Instructions)); }
+        stack.Children.Add(Heading("Compatibilità", 14));
+        AddDetailList(stack, "Piattaforme supportate", new[]
+        {
+            "Windows: " + AvailabilityText(app.Compatibility.Windows),
+            "Fedora: " + AvailabilityText(app.Compatibility.Fedora),
+            "Nobara: " + AvailabilityText(app.Compatibility.Nobara)
+        });
+        var packageRows = new[]
+        {
+            ("Windows", app.Packages.Windows),
+            ("RPM", app.Packages.Rpm)
+        }.Where(x => !string.IsNullOrWhiteSpace(x.Item2.FileName)).ToList();
+        if (packageRows.Count > 0)
+        {
+            stack.Children.Add(Heading("Pacchetti", 14));
+            foreach (var (label, package) in packageRows)
+                stack.Children.Add(Body(label + ": " + package.FileName + (string.IsNullOrWhiteSpace(package.Size) ? "" : " · " + package.Size)));
+        }
+        if (app.Guides.Troubleshooting.Count > 0)
+        {
+            stack.Children.Add(Heading("Problemi comuni", 14));
+            foreach (var issue in app.Guides.Troubleshooting)
+            {
+                if (!string.IsNullOrWhiteSpace(issue.Problem)) stack.Children.Add(Body("Problema: " + issue.Problem));
+                if (!string.IsNullOrWhiteSpace(issue.Solution)) stack.Children.Add(Body("Soluzione: " + issue.Solution));
+            }
+        }
+        AddDetailList(stack, "Cronologia versioni", app.Changelog);
+        foreach (var screenshotUrl in app.Graphics.Screenshots.Take(6))
+        {
+            var screenshot = await LoadRemoteImageAsync(screenshotUrl, 420, 160);
+            if (screenshot is not null) stack.Children.Add(screenshot);
+        }
         if (app.Guides.Terminal.Commands.Count > 0)
         {
             stack.Children.Add(Heading("Comandi terminale", 14));
@@ -391,7 +438,7 @@ public sealed class MainWindow : Window
             stack.Children.Add(commands);
             stack.Children.Add(ActionButton("Apri guida completa sul sito", () => Process.Start(new ProcessStartInfo { FileName = "https://quiet-pine-4913.mazroui-radhwen12.workers.dev/#installazione", UseShellExecute = true }), "#26313D"));
         }
-        stack.Children.Add(ActionButton("Installa", async () => { await InstallAppAsync(app); }, "#167B49"));
+        stack.Children.Add(AsyncButton("Installa", () => InstallAppAsync(app), "#167B49"));
         var detail = new Window
         {
             Title = app.Name,
@@ -404,6 +451,49 @@ public sealed class MainWindow : Window
             Content = new ScrollViewer { Content = stack }
         };
         await detail.ShowDialog(this);
+    }
+
+    private static string AvailabilityText(PlatformCompatibility compatibility)
+    {
+        if (!compatibility.Available) return "non disponibile";
+        var details = new List<string>();
+        if (!string.IsNullOrWhiteSpace(compatibility.MinimumVersion)) details.Add("min. " + compatibility.MinimumVersion);
+        if (compatibility.Architectures.Count > 0) details.Add(string.Join(", ", compatibility.Architectures));
+        return "disponibile" + (details.Count > 0 ? " · " + string.Join(" · ", details) : "");
+    }
+
+    private static async Task LoadRemoteImageIntoAsync(Border target, string url)
+    {
+        if (!IsHttps(url)) return;
+        try
+        {
+            using var response = await CatalogHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            if (!response.IsSuccessStatusCode || (response.Content.Headers.ContentLength is long length && length > 5_000_000)) return;
+            await using var stream = await response.Content.ReadAsStreamAsync();
+            var bitmap = new Bitmap(stream);
+            target.Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill };
+        }
+        catch { }
+    }
+
+    private static async Task<Image?> LoadRemoteImageAsync(string url, double width, double height)
+    {
+        if (!IsHttps(url)) return null;
+        try
+        {
+            using var response = await CatalogHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            if (!response.IsSuccessStatusCode || (response.Content.Headers.ContentLength is long length && length > 5_000_000)) return null;
+            await using var stream = await response.Content.ReadAsStreamAsync();
+            var bitmap = new Bitmap(stream);
+            return new Image
+            {
+                Source = bitmap,
+                Width = width,
+                Height = height,
+                Stretch = Stretch.UniformToFill
+            };
+        }
+        catch { return null; }
     }
 
     private static void AddDetailList(StackPanel stack, string title, IReadOnlyList<string> values)
