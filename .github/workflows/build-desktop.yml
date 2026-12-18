@@ -2,6 +2,14 @@ name: Build and verify Lunar v2
 run-name: Lunar v2 final build · ${{ github.event_name }} · ${{ github.ref }}
 
 on:
+  push:
+    branches: [ "rebuild/lunar-platform-v2" ]
+    paths:
+      - "desktop/**"
+      - "installer/**"
+      - "worker/**"
+      - "website/**"
+      - ".github/workflows/build-desktop.yml"
   pull_request:
     branches: [ "main" ]
     paths:
