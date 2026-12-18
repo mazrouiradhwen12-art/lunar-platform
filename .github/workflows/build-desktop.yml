@@ -95,11 +95,12 @@ jobs:
           & $iscc installer/Lunar.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
           if (!(Test-Path release/Lunar-Setup.exe)) { throw "Lunar-Setup.exe missing" }
+          (Get-FileHash release/Lunar-Setup.exe -Algorithm SHA256).Hash.ToLower() | Out-File -Encoding ascii release/Lunar-Setup.exe.sha256
       - name: Upload Windows setup
         uses: actions/upload-artifact@v4
         with:
           name: Lunar-Setup-Windows-x64
-          path: release/Lunar-Setup.exe
+          path: release/Lunar-Setup.exe*
           if-no-files-found: error
           retention-days: 30
       - name: Upload unpackaged Windows app
@@ -133,14 +134,19 @@ jobs:
         run: |
           mkdir -p "$HOME/rpmbuild"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
           tar -czf "$HOME/rpmbuild/SOURCES/lunar-2.0.0.tar.gz" -C artifacts/linux-x64 .
+          cp desktop/packaging/lunar.desktop "$HOME/rpmbuild/SOURCES/lunar.desktop"
+          cp desktop/packaging/lunar.svg "$HOME/rpmbuild/SOURCES/lunar.svg"
           rpmbuild -bb --define "_topdir $HOME/rpmbuild" desktop/packaging/lunar.spec
           mkdir -p release
           find "$HOME/rpmbuild/RPMS" -name '*.rpm' -exec cp {} release/ \;
           test -n "$(find release -name '*.rpm' -print -quit)"
+          sha256sum release/*.rpm > release/SHA256SUMS
       - name: Upload RPM
         uses: actions/upload-artifact@v4
         with:
           name: Lunar-RPM-Fedora-Nobara-x86_64
-          path: release/*.rpm
+          path: |
+            release/*.rpm
+            release/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
