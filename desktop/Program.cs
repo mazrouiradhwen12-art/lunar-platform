@@ -11,13 +11,13 @@ internal static class Program
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
 
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<LunarApp>()
+        AppBuilder.Configure<LunarDesktopApplication>()
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
 }
 
-public sealed class LunarApp : Application
+public sealed class LunarDesktopApplication : Application
 {
     public override void Initialize() => Styles.Add(new FluentTheme());
 
