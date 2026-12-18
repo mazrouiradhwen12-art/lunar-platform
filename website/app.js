@@ -3,7 +3,7 @@
   const API = "/api";
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const platformNames = { windows: "Windows", linux: "Fedora / Nobara" };
+  const platformNames = { windows: "Windows", linux: "Fedora / Nobara (RPM)" };
   let apps = [];
   let activeApp = null;
   let adminApps = [];
@@ -15,6 +15,11 @@
     if (/Windows/i.test(ua)) return "windows";
     if (/Linux|X11/i.test(ua)) return "linux";
     return "windows";
+  }
+  function detectedPlatformLabel() {
+    return detectPlatform() === "windows"
+      ? "Windows"
+      : "Linux (la distribuzione non è rilevabile dal browser)";
   }
   function storedPlatform() {
     try {
@@ -183,7 +188,8 @@
       if (status) status.textContent = "Catalogo non disponibile al momento. " + (apps.length ? "Mostro i dati già caricati." : "Riprova più tardi.");
       if (apps.length) renderStore();
     }
-    $("#systemSummary").textContent = "Sistema rilevato: " + platformNames[detectPlatform()] + " · Preferenza: " + platformNames[globalPlatform];
+    const summary = $("#systemSummary");
+    if (summary) summary.textContent = "Sistema rilevato: " + detectedPlatformLabel() + " · Pacchetto selezionato: " + platformNames[globalPlatform];
   }
   function populateCategories() {
     const select = $("#categoryFilter");
@@ -437,10 +443,10 @@
     if (!root || root.childElementCount) return;
     const ua = navigator.userAgent || "Non disponibile";
     const rows = [
-      ["Sistema rilevato", platformNames[detectPlatform()]],
-      ["Preferenza Lunar", platformNames[globalPlatform]],
+      ["Sistema rilevato", detectedPlatformLabel()],
+      ["Pacchetto preferito", platformNames[globalPlatform]],
       ["Browser / ambiente", ua.slice(0, 150)],
-      ["Architettura", navigator.userAgentData?.platform || "Non esposta dal browser"],
+      ["Architettura", navigator.userAgentData?.architecture || "Non esposta dal browser"],
       ["Memorizzazione", "Locale su questo dispositivo"]
     ];
     rows.forEach(([label, value]) => {
@@ -576,6 +582,14 @@
   }
   function lines(value) { return String(value || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean); }
   function csv(value) { return String(value || "").split(",").map(x => x.trim()).filter(Boolean); }
+  function parseTroubleshooting(value) {
+    return lines(value).map(line => {
+      const separator = line.indexOf(" — ");
+      return separator < 0
+        ? { problem: line, solution: "" }
+        : { problem: line.slice(0, separator).trim(), solution: line.slice(separator + 3).trim() };
+    });
+  }
   function manifestFromForm(form) {
     const data = new FormData(form);
     const get = name => String(data.get(name) || "").trim();
@@ -604,7 +618,7 @@
         wine: { instructions: get("guideWine") },
         linuxGui: { instructions: get("guideLinux") },
         terminal: { commands: lines(get("guideTerminal")) },
-        troubleshooting: lines(get("troubleshooting"))
+        troubleshooting: parseTroubleshooting(get("troubleshooting"))
       },
       changelog: lines(get("changelog")),
       status: get("status")
