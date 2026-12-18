@@ -51,7 +51,7 @@ Name: "{userdesktop}\Lunar"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\lunar"; ValueType: string; ValueName: ""; ValueData: "URL:Lunar Protocol"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\lunar"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\lunar\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """"{app}\{#AppExeName}"" ""%1""""
+Root: HKCU; Subkey: "Software\Classes\lunar\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Avvia Lunar"; Flags: postinstall nowait skipifsilent
