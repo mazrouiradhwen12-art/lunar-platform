@@ -86,14 +86,36 @@ function normalizeManifest(input, id) {
   const compatibility = m.compatibility && typeof m.compatibility === "object" ? m.compatibility : {};
   const guides = m.guides && typeof m.guides === "object" ? m.guides : {};
   const status = ["draft", "published", "unavailable", "archived"].includes(m.status) ? m.status : "draft";
-  const cleanPackage = p => ({
-    url: safeText(p.url, 1000),
-    fileName: safeText(p.fileName, 180),
-    size: safeText(p.size, 40),
-    sha256: safeText(p.sha256, 64).toLowerCase(),
-    version: safeText(p.version, 40),
-    releaseUrl: safeText(p.releaseUrl, 1000),
-    architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30))
+  const cleanPackage = value => {
+    const p = value && typeof value === "object" ? value : {};
+    return {
+      url: safeText(p.url, 1000),
+      fileName: safeText(p.fileName, 180),
+      size: safeText(p.size, 40),
+      sha256: safeText(p.sha256, 64).toLowerCase(),
+      version: safeText(p.version, 40),
+      releaseUrl: safeText(p.releaseUrl, 1000),
+      architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30))
+    };
+  };
+  const cleanCompatibility = value => {
+    const p = value && typeof value === "object" ? value : {};
+    return {
+      available: p.available === true,
+      minimumVersion: safeText(p.minimumVersion, 60),
+      architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30)),
+      installModes: safeArray(p.installModes, 8).map(v => safeText(v, 40))
+    };
+  };
+  const cleanTextGuide = value => {
+    const guide = value && typeof value === "object" ? value : {};
+    return { instructions: safeText(guide.instructions, 12000) };
+  };
+  const terminal = guides.terminal && typeof guides.terminal === "object" ? guides.terminal : {};
+  const cleanTroubleshooting = safeArray(guides.troubleshooting, 30).map(entry => {
+    if (typeof entry === "string") return { problem: safeText(entry, 500), solution: "" };
+    const item = entry && typeof entry === "object" ? entry : {};
+    return { problem: safeText(item.problem, 500), solution: safeText(item.solution, 1500) };
   });
   return {
     id,
@@ -114,19 +136,19 @@ function normalizeManifest(input, id) {
       screenshots: safeArray(graphics.screenshots, 12).map(v => safeText(v, 1000))
     },
     compatibility: {
-      windows: compatibility.windows || { available: false, minimumVersion: "", architectures: [], installModes: [] },
-      fedora: compatibility.fedora || { available: false, minimumVersion: "", architectures: [], installModes: [] },
-      nobara: compatibility.nobara || { available: false, minimumVersion: "", architectures: [], installModes: [] }
+      windows: cleanCompatibility(compatibility.windows),
+      fedora: cleanCompatibility(compatibility.fedora),
+      nobara: cleanCompatibility(compatibility.nobara)
     },
     packages: { windows: cleanPackage(windows), rpm: cleanPackage(rpm) },
     guides: {
-      windows: guides.windows || {},
-      wine: guides.wine || {},
-      linuxGui: guides.linuxGui || {},
-      terminal: guides.terminal || {},
-      troubleshooting: safeArray(guides.troubleshooting, 30)
+      windows: cleanTextGuide(guides.windows),
+      wine: cleanTextGuide(guides.wine),
+      linuxGui: cleanTextGuide(guides.linuxGui),
+      terminal: { commands: safeArray(terminal.commands, 30).map(v => safeText(v, 1000)) },
+      troubleshooting: cleanTroubleshooting
     },
-    changelog: safeArray(m.changelog, 30),
+    changelog: safeArray(m.changelog, 30).map(v => safeText(v, 500)),
     status,
     createdAt: safeText(m.createdAt, 40),
     updatedAt: new Date().toISOString()
