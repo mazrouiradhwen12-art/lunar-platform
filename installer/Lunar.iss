@@ -8,6 +8,7 @@ AppId={{B1A34D19-7A80-4D7B-8B68-5A1D4B89C1F2}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
+LicenseFile=Lunar-Terms.txt
 AppPublisherURL=https://github.com/mazrouiradhwen12-art/lunar-platform
 AppSupportURL=https://github.com/mazrouiradhwen12-art/lunar-platform/issues
 AppUpdatesURL=https://github.com/mazrouiradhwen12-art/lunar-platform/releases
@@ -46,6 +47,11 @@ Source: "..\artifacts\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 [Icons]
 Name: "{userprograms}\Lunar"; Filename: "{app}\{#AppExeName}"
 Name: "{userdesktop}\Lunar"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+ 
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\lunar"; ValueType: string; ValueName: ""; ValueData: "URL:Lunar Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\lunar"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\lunar\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """"{app}\{#AppExeName}"" ""%1""""
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Avvia Lunar"; Flags: postinstall nowait skipifsilent
