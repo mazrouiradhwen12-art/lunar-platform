@@ -27,4 +27,4 @@ mkdir -p "$ROOT/release"
 find "$TOP/RPMS" -type f -name "lunar-$VERSION-*.rpm" -exec cp -f {} "$ROOT/release/" \;
 echo "=== Pacchetto creato ==="
 find "$ROOT/release" -maxdepth 1 -type f -name "*.rpm" -printf '%p (%s byte)\n'
-sha256sum "$ROOT"/release/*.rpm > "$ROOT/release/SHA256SUMS"
+(cd "$ROOT/release" && sha256sum ./*.rpm > SHA256SUMS)
