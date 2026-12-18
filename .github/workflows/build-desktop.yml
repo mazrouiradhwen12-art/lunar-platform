@@ -1,5 +1,5 @@
 name: Build and verify Lunar v2
-run-name: Lunar v2 verification · ${{ github.event.pull_request.number || github.ref }}
+run-name: Lunar v2 verification final · ${{ github.event.pull_request.number || github.ref }}
 
 on:
   pull_request:
@@ -51,6 +51,15 @@ jobs:
           test -f website/app.js
           test -f website/assets/lunar-mark.svg
           grep -q 'name="viewport"' website/index.html
+          test -f website/_headers
+          if grep -Eq '\.style\.[A-Za-z]+\s*=' website/app.js; then
+            echo "Inline style assignments violate the site's CSP."
+            exit 1
+          fi
+          if grep -Eq 'style=' website/index.html; then
+            echo "Inline style attributes violate the site's CSP."
+            exit 1
+          fi
 
   build-windows:
     name: Build Windows desktop and setup
