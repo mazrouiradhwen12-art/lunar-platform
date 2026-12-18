@@ -83,7 +83,7 @@ La pagina Download v2 cerca la release configurata con tag `v2.0.0`. La release 
 - Download dei programmi: HTTPS obbligatorio, nome file e SHA-256 obbligatori, verifica prima dell'apertura.
 - Download parziali eliminati se il controllo fallisce.
 - Il client non installa aggiornamenti in silenzio.
-- Wine è un percorso alternativo; il pacchetto RPM è l'installazione nativa.
+- Wine è un percorso alternativo; il pacchetto RPM è l'installazione nativa. Un setup Windows avviato con Wine non viene registrato come installato automaticamente, perché il suo esito non basta a confermare la presenza dell'app.
 - Nessun account utente o sincronizzazione cloud; preferiti, cronologia e preferenze sono locali.
 - Il setup Inno Setup usa lo stesso AppId del vecchio launcher per l'aggiornamento. Le impostazioni utente restano fuori dalla cartella programma.
 - Il setup mostra una pagina di condizioni di installazione; è un testo operativo preliminare, non sostituisce la licenza del software né i termini dei programmi di terze parti. L'editore deve approvarlo prima della distribuzione pubblica.
