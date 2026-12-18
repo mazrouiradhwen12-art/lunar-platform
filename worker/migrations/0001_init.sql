@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS apps (
+CREATE TABLE IF NOT EXISTS lunar_apps_v2 (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   category TEXT NOT NULL,
@@ -10,10 +10,10 @@ CREATE TABLE IF NOT EXISTS apps (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_apps_status_name
+CREATE INDEX IF NOT EXISTS idx_lunar_apps_v2_status_name
   ON apps(status, name COLLATE NOCASE);
 
-CREATE TABLE IF NOT EXISTS admin_login_attempts (
+CREATE TABLE IF NOT EXISTS lunar_admin_login_attempts (
   ip_hash TEXT PRIMARY KEY,
   window_start INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0
