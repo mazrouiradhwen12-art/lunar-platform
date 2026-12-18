@@ -49,14 +49,12 @@
   function platformPackage(app, platform) {
     const compatibility = app.compatibility || {};
     const packages = app.packages || {};
-    if (platform === "windows") {
-      const supported = compatibility.windows?.available === true;
-      const pkg = packages.windows;
-      return supported && pkg?.url && safeHttpUrl(pkg.url) ? pkg : null;
-    }
-    const supported = (compatibility.fedora?.available === true || compatibility.nobara?.available === true);
-    const pkg = packages.rpm;
-    return supported && pkg?.url && safeHttpUrl(pkg.url) ? pkg : null;
+    const pkg = platform === "windows" ? packages.windows : packages.rpm;
+    const supported = platform === "windows"
+      ? compatibility.windows?.available === true
+      : (compatibility.fedora?.available === true || compatibility.nobara?.available === true);
+    const verified = /^[a-f0-9]{64}$/i.test(pkg?.sha256 || "");
+    return supported && pkg?.url && pkg?.fileName && verified && safeHttpUrl(pkg.url) ? pkg : null;
   }
   function appPreference(app) {
     return appPlatforms[app.id] || globalPlatform;
@@ -240,8 +238,8 @@
     const platform = $("#platformChoice").value;
     const pkg = platformPackage(activeApp, platform);
     $("#platformAvailability").textContent = pkg
-      ? "Pacchetto pubblicato: " + (pkg.fileName || platformNames[platform]) + (pkg.version ? " · versione " + pkg.version : "") + "."
-      : "Non risulta un pacchetto pubblicato per " + platformNames[platform] + ". La scelta verrà salvata, ma Lunar non mostrerà un download inesistente.";
+      ? "Pacchetto pubblicato e verificabile: " + pkg.fileName + (pkg.version ? " · versione " + pkg.version : "") + "."
+      : "Non risulta un pacchetto pubblicato e verificabile per " + platformNames[platform] + ". La scelta verrà salvata, ma Lunar non mostrerà un download inesistente.";
   }
   $("#platformChoice")?.addEventListener("change", refreshAvailability);
   $("#confirmPlatform")?.addEventListener("click", () => {
