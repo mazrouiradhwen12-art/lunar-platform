@@ -681,6 +681,11 @@ public sealed class MainWindow : Window
         return new Border { Background = Brushes.White, BorderBrush = Brush.Parse("#E4E7EB"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(17), Child = stack };
     }
 
+    private static Control SettingRow(string title, string value)
+    {
+        return SettingRow(title, "", Label(value, 11, "#303943"));
+    }
+
     private static Control SettingRow(string title, string description, Control input)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20, HorizontalAlignment = HorizontalAlignment.Stretch };
