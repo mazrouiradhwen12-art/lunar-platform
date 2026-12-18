@@ -109,7 +109,7 @@ public sealed class PackageInstaller
                 }) ?? throw new InvalidOperationException("Non è stato possibile avviare Wine.");
                 await wineInstallerProcess.WaitForExitAsync(cancellationToken);
                 return wineInstallerProcess.ExitCode == 0
-                    ? "Installazione tramite Wine completata. Verifica l'avvio del programma."
+                    ? "Il setup Windows avviato tramite Wine si è chiuso con codice 0. Verifica manualmente che il programma sia stato installato: Lunar non può confermarlo automaticamente."
                     : "Wine ha terminato con codice " + wineInstallerProcess.ExitCode + ". Consulta la guida di compatibilità.";
             }
 
