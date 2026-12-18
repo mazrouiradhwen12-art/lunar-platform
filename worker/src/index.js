@@ -180,7 +180,7 @@ async function handleApi(request, env) {
       }).filter(Boolean);
       return json({ apps, updatedAt: new Date().toISOString() }, 200, { "cache-control": "public, max-age=60, stale-while-revalidate=300" });
     } catch (error) {
-      return json({ error: "Catalogo temporaneamente non disponibile.", detail: String(error) }, 503);
+      return json({ error: "Catalogo temporaneamente non disponibile." }, 503);
     }
   }
   if (path.startsWith("/api/catalog/") && request.method === "GET") {
@@ -194,7 +194,7 @@ async function handleApi(request, env) {
   }
   if (path === "/api/admin/session" && request.method === "POST") {
     if (!sameOrigin(request)) return json({ error: "Origine non valida." }, 403);
-    if (!env.ADMIN_TOKEN || !env.SESSION_SECRET) return json({ error: "Autenticazione non configurata sul server." }, 503);
+    if (!env.ADMIN_TOKEN || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return json({ error: "Autenticazione non configurata correttamente sul server." }, 503);
     let body;
     try { body = await parseBody(request); } catch { return json({ error: "Richiesta non valida." }, 400); }
     const rate = await loginRateLimit(request, env);
