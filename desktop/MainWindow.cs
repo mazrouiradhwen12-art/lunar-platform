@@ -342,7 +342,7 @@ public sealed class MainWindow : Window
             : !valid ? "PACCHETTO DA VERIFICARE"
             : "INSTALLA PER " + (platform == "windows" ? "WINDOWS" : "FEDORA / NOBARA");
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
-        actions.Children.Add(ActionButton(installLabel, async () => await InstallAppAsync(app), valid ? "#167B49" : "#89929B", valid));
+        actions.Children.Add(AsyncButton(installLabel, () => InstallAppAsync(app), valid ? "#167B49" : "#89929B", valid));
         actions.Children.Add(ActionButton("Dettagli", () => OpenDetails(app), "#E9EDF0", true, "#303943"));
         actions.Children.Add(ActionButton(_state.Favorites.Contains(app.Id) ? "♥" : "♡", () =>
         {
