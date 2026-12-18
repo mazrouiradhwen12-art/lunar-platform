@@ -1,19 +1,290 @@
-const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type","access-control-allow-methods":"GET,POST,OPTIONS"}});
-const auth=(r,e)=>{const h=r.headers.get("authorization")||"";return !!e.ADMIN_TOKEN&&h==="Bearer "+e.ADMIN_TOKEN};
-const slug=s=>String(s||"").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,70);
-export default {async fetch(request,env){
-const u=new URL(request.url),p=u.pathname;
-if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type","access-control-allow-methods":"GET,POST,OPTIONS"}});
-if(p==="/api/health")return json({ok:true,service:"lunar-catalog"});
-if(p==="/api/catalog"&&request.method==="GET"){
-try{const {results}=await env.DB.prepare("SELECT id,name,version,category,subtitle,description,icon,windows_url,rpm_url,windows_sha256,rpm_sha256,published,updated_at FROM apps WHERE published=1 ORDER BY name COLLATE NOCASE").all();return json({apps:results.map(x=>({id:x.id,name:x.name,version:x.version,category:x.category,subtitle:x.subtitle,description:x.description,icon:x.icon,published:!!x.published,platforms:{windows:x.windows_url?{url:x.windows_url,sha256:x.windows_sha256}:null,rpm:x.rpm_url?{url:x.rpm_url,sha256:x.rpm_sha256}:null},updatedAt:x.updated_at}))})}catch(e){return json({error:"Catalogo non inizializzato",detail:String(e)},503)}}
-if(p==="/api/admin/session"&&request.method==="POST")return auth(request,env)?json({ok:true}):json({error:"Unauthorized"},401);
-if(p==="/api/admin/apps"&&request.method==="POST"){
-if(!auth(request,env))return json({error:"Unauthorized"},401);
-let b;try{b=await request.json()}catch{return json({error:"JSON non valido"},400)}
-if(!b.name||!b.version||!b.category||!b.description)return json({error:"Nome, versione, categoria e descrizione sono obbligatori"},400);
-const id=slug(b.id||b.name);if(!id)return json({error:"ID non valido"},400);
-for(const k of ["windowsUrl","rpmUrl"])if(b[k]){try{if(new URL(b[k]).protocol!=="https:")throw 0}catch{return json({error:"I download devono usare URL HTTPS validi"},400)}}
-try{await env.DB.prepare(`INSERT INTO apps (id,name,version,category,subtitle,description,icon,windows_url,rpm_url,windows_sha256,rpm_sha256,published,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET name=excluded.name,version=excluded.version,category=excluded.category,subtitle=excluded.subtitle,description=excluded.description,icon=excluded.icon,windows_url=excluded.windows_url,rpm_url=excluded.rpm_url,windows_sha256=excluded.windows_sha256,rpm_sha256=excluded.rpm_sha256,published=excluded.published,updated_at=CURRENT_TIMESTAMP`).bind(id,String(b.name).slice(0,100),String(b.version).slice(0,40),String(b.category).slice(0,60),String(b.subtitle||"").slice(0,140),String(b.description).slice(0,2000),String(b.icon||"").slice(0,500),b.windowsUrl||null,b.rpmUrl||null,String(b.windowsSha256||"").slice(0,64),String(b.rpmSha256||"").slice(0,64),b.published?1:0).run();return json({ok:true,id})}catch(e){return json({error:"Database error",detail:String(e)},500)}}
-return json({error:"Not found"},404)
-}};
+const encoder = new TextEncoder();
+const COOKIE = "lunar_admin";
+const SESSION_SECONDS = 8 * 60 * 60;
+const MAX_MANIFEST_BYTES = 160_000;
+
+function json(data, status = 200, extra = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      ...extra
+    }
+  });
+}
+function slug(value) {
+  return String(value || "").normalize("NFKD").toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "").slice(0, 72);
+}
+function toBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function fromBase64Url(value) {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64 + "=".repeat((4 - base64.length % 4) % 4);
+  return Uint8Array.from(atob(padded), ch => ch.charCodeAt(0));
+}
+async function hmacKey(secret) {
+  return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+async function createSession(secret) {
+  const payload = toBase64Url(encoder.encode(JSON.stringify({
+    sub: "admin",
+    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS,
+    nonce: toBase64Url(crypto.getRandomValues(new Uint8Array(18)))
+  })));
+  const key = await hmacKey(secret);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(payload)));
+  return payload + "." + toBase64Url(signature);
+}
+async function validSession(request, secret) {
+  if (!secret) return false;
+  const raw = request.headers.get("Cookie") || "";
+  const token = raw.split(";").map(v => v.trim()).find(v => v.startsWith(COOKIE + "="))?.slice(COOKIE.length + 1);
+  if (!token) return false;
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  try {
+    const key = await hmacKey(secret);
+    const ok = await crypto.subtle.verify("HMAC", key, fromBase64Url(parts[1]), encoder.encode(parts[0]));
+    if (!ok) return false;
+    const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0])));
+    return payload.sub === "admin" && Number(payload.exp) > Math.floor(Date.now() / 1000);
+  } catch {
+    return false;
+  }
+}
+function cookieHeader(value, maxAge) {
+  return COOKIE + "=" + value + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + maxAge;
+}
+function sameOrigin(request) {
+  const origin = request.headers.get("Origin");
+  if (!origin) return false;
+  try { return new URL(origin).origin === new URL(request.url).origin; } catch { return false; }
+}
+function safeText(value, max = 5000) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+function safeArray(value, max = 40) {
+  return Array.isArray(value) ? value.slice(0, max) : [];
+}
+function validHttps(value) {
+  if (!value) return true;
+  try { return new URL(value).protocol === "https:"; } catch { return false; }
+}
+function normalizeManifest(input, id) {
+  const m = input && typeof input === "object" ? input : {};
+  const packages = m.packages && typeof m.packages === "object" ? m.packages : {};
+  const windows = packages.windows && typeof packages.windows === "object" ? packages.windows : {};
+  const rpm = packages.rpm && typeof packages.rpm === "object" ? packages.rpm : {};
+  const graphics = m.graphics && typeof m.graphics === "object" ? m.graphics : {};
+  const compatibility = m.compatibility && typeof m.compatibility === "object" ? m.compatibility : {};
+  const guides = m.guides && typeof m.guides === "object" ? m.guides : {};
+  const status = ["draft", "published", "unavailable", "archived"].includes(m.status) ? m.status : "draft";
+  const cleanPackage = p => ({
+    url: safeText(p.url, 1000),
+    fileName: safeText(p.fileName, 180),
+    size: safeText(p.size, 40),
+    sha256: safeText(p.sha256, 64).toLowerCase(),
+    version: safeText(p.version, 40),
+    releaseUrl: safeText(p.releaseUrl, 1000),
+    architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30))
+  });
+  return {
+    id,
+    name: safeText(m.name, 120),
+    developer: safeText(m.developer, 120),
+    category: safeText(m.category, 70),
+    version: safeText(m.version, 50),
+    title: safeText(m.title, 160),
+    subtitle: safeText(m.subtitle, 180),
+    shortDescription: safeText(m.shortDescription, 500),
+    description: safeText(m.description, 8000),
+    features: safeArray(m.features, 30).map(v => safeText(v, 300)),
+    requirements: safeArray(m.requirements, 30).map(v => safeText(v, 300)),
+    graphics: {
+      icon: safeText(graphics.icon, 1000),
+      banner: safeText(graphics.banner, 1000),
+      cover: safeText(graphics.cover, 1000),
+      screenshots: safeArray(graphics.screenshots, 12).map(v => safeText(v, 1000))
+    },
+    compatibility: {
+      windows: compatibility.windows || { available: false, minimumVersion: "", architectures: [], installModes: [] },
+      fedora: compatibility.fedora || { available: false, minimumVersion: "", architectures: [], installModes: [] },
+      nobara: compatibility.nobara || { available: false, minimumVersion: "", architectures: [], installModes: [] }
+    },
+    packages: { windows: cleanPackage(windows), rpm: cleanPackage(rpm) },
+    guides: {
+      windows: guides.windows || {},
+      wine: guides.wine || {},
+      linuxGui: guides.linuxGui || {},
+      terminal: guides.terminal || {},
+      troubleshooting: safeArray(guides.troubleshooting, 30)
+    },
+    changelog: safeArray(m.changelog, 30),
+    status,
+    createdAt: safeText(m.createdAt, 40),
+    updatedAt: new Date().toISOString()
+  };
+}
+function isSafeManifest(m) {
+  const urls = [
+    m.graphics.icon, m.graphics.banner, m.graphics.cover,
+    ...m.graphics.screenshots,
+    m.packages.windows.url, m.packages.windows.releaseUrl,
+    m.packages.rpm.url, m.packages.rpm.releaseUrl
+  ];
+  if (!urls.every(validHttps)) return false;
+  for (const p of [m.packages.windows, m.packages.rpm]) {
+    if (p.sha256 && !/^[a-f0-9]{64}$/.test(p.sha256)) return false;
+  }
+  return true;
+}
+async function parseBody(request) {
+  const text = await request.text();
+  if (encoder.encode(text).length > MAX_MANIFEST_BYTES) throw new Error("Payload troppo grande.");
+  return JSON.parse(text);
+}
+async function loginRateLimit(request, env) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(ip)));
+  const key = toBase64Url(digest);
+  const now = Math.floor(Date.now() / 1000);
+  const row = await env.DB.prepare("SELECT window_start, attempts FROM admin_login_attempts WHERE ip_hash = ?").bind(key).first();
+  if (row && now - row.window_start < 900 && row.attempts >= 8) return { limited: true, key, now };
+  return { limited: false, key, now, row };
+}
+async function recordLoginFailure(env, rate) {
+  const start = rate.row && rate.now - rate.row.window_start < 900 ? rate.row.window_start : rate.now;
+  const attempts = rate.row && rate.now - rate.row.window_start < 900 ? rate.row.attempts + 1 : 1;
+  await env.DB.prepare("INSERT INTO admin_login_attempts (ip_hash, window_start, attempts) VALUES (?, ?, ?) ON CONFLICT(ip_hash) DO UPDATE SET window_start=excluded.window_start, attempts=excluded.attempts")
+    .bind(rate.key, start, attempts).run();
+}
+async function requireAdmin(request, env) {
+  return validSession(request, env.SESSION_SECRET);
+}
+async function handleApi(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (path === "/api/health") return json({ ok: true, service: "lunar-platform-api", version: 2 });
+  if (path === "/api/catalog" && request.method === "GET") {
+    try {
+      const result = await env.DB.prepare("SELECT manifest_json FROM apps WHERE status = 'published' ORDER BY name COLLATE NOCASE").all();
+      const apps = (result.results || []).map(row => {
+        try { return JSON.parse(row.manifest_json); } catch { return null; }
+      }).filter(Boolean);
+      return json({ apps, updatedAt: new Date().toISOString() }, 200, { "cache-control": "public, max-age=60, stale-while-revalidate=300" });
+    } catch (error) {
+      return json({ error: "Catalogo temporaneamente non disponibile.", detail: String(error) }, 503);
+    }
+  }
+  if (path.startsWith("/api/catalog/") && request.method === "GET") {
+    const id = decodeURIComponent(path.slice("/api/catalog/".length));
+    const row = await env.DB.prepare("SELECT manifest_json FROM apps WHERE id = ? AND status = 'published'").bind(id).first();
+    if (!row) return json({ error: "Applicazione non trovata." }, 404);
+    return json(JSON.parse(row.manifest_json));
+  }
+  if (path === "/api/admin/session" && request.method === "GET") {
+    return json({ authenticated: await requireAdmin(request, env) });
+  }
+  if (path === "/api/admin/session" && request.method === "POST") {
+    if (!sameOrigin(request)) return json({ error: "Origine non valida." }, 403);
+    if (!env.ADMIN_TOKEN || !env.SESSION_SECRET) return json({ error: "Autenticazione non configurata sul server." }, 503);
+    let body;
+    try { body = await parseBody(request); } catch { return json({ error: "Richiesta non valida." }, 400); }
+    const rate = await loginRateLimit(request, env);
+    if (rate.limited) return json({ error: "Troppi tentativi. Riprova tra 15 minuti." }, 429);
+    const provided = encoder.encode(String(body.token || ""));
+    const expected = encoder.encode(env.ADMIN_TOKEN);
+    let match = provided.length === expected.length;
+    if (match) { let diff = 0; for (let i = 0; i < provided.length; i++) diff |= provided[i] ^ expected[i]; match = diff === 0; }
+    if (!match) {
+      await recordLoginFailure(env, rate);
+      return json({ error: "Credenziali non valide." }, 401);
+    }
+    await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_hash = ?").bind(rate.key).run();
+    const session = await createSession(env.SESSION_SECRET);
+    return json({ authenticated: true }, 200, { "set-cookie": cookieHeader(session, SESSION_SECONDS) });
+  }
+  if (path === "/api/admin/session" && request.method === "DELETE") {
+    if (!sameOrigin(request)) return json({ error: "Origine non valida." }, 403);
+    return json({ authenticated: false }, 200, { "set-cookie": cookieHeader("", 0) });
+  }
+  if (path.startsWith("/api/admin/")) {
+    if (!sameOrigin(request)) return json({ error: "Origine non valida." }, 403);
+    if (!await requireAdmin(request, env)) return json({ error: "Sessione scaduta. Accedi di nuovo." }, 401);
+  }
+  if (path === "/api/admin/apps" && request.method === "GET") {
+    const result = await env.DB.prepare("SELECT manifest_json FROM apps ORDER BY updated_at DESC").all();
+    const apps = (result.results || []).map(row => { try { return JSON.parse(row.manifest_json); } catch { return null; } }).filter(Boolean);
+    return json({ apps });
+  }
+  if (path === "/api/admin/apps" && request.method === "POST") {
+    let body;
+    try { body = await parseBody(request); } catch (error) { return json({ error: String(error.message || "JSON non valido.") }, 400); }
+    const id = slug(body.id || body.name);
+    if (!id || !body.name || !body.version || !body.category || !body.description) {
+      return json({ error: "Nome, versione, categoria e descrizione sono obbligatori." }, 400);
+    }
+    const manifest = normalizeManifest(body, id);
+    if (!isSafeManifest(manifest)) return json({ error: "Gli URL devono essere HTTPS e gli SHA-256 devono contenere 64 caratteri esadecimali." }, 400);
+    const encoded = JSON.stringify(manifest);
+    await env.DB.prepare("INSERT INTO apps (id, name, category, version, status, manifest_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, version=excluded.version, status=excluded.status, manifest_json=excluded.manifest_json, updated_at=CURRENT_TIMESTAMP")
+      .bind(id, manifest.name, manifest.category, manifest.version, manifest.status, encoded).run();
+    return json({ ok: true, id, manifest });
+  }
+  const appMatch = path.match(/^\/api\/admin\/apps\/([a-z0-9-]+)$/);
+  if (appMatch && request.method === "PUT") {
+    let body;
+    try { body = await parseBody(request); } catch (error) { return json({ error: String(error.message || "JSON non valido.") }, 400); }
+    const id = appMatch[1];
+    const exists = await env.DB.prepare("SELECT id FROM apps WHERE id = ?").bind(id).first();
+    if (!exists) return json({ error: "Applicazione non trovata." }, 404);
+    const manifest = normalizeManifest(body, id);
+    if (!manifest.name || !manifest.version || !manifest.category || !manifest.description) return json({ error: "Completa nome, versione, categoria e descrizione." }, 400);
+    if (!isSafeManifest(manifest)) return json({ error: "URL non sicuro o checksum SHA-256 non valido." }, 400);
+    await env.DB.prepare("UPDATE apps SET name=?, category=?, version=?, status=?, manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(manifest.name, manifest.category, manifest.version, manifest.status, JSON.stringify(manifest), id).run();
+    return json({ ok: true, id, manifest });
+  }
+  if (appMatch && request.method === "DELETE") {
+    const row = await env.DB.prepare("SELECT manifest_json FROM apps WHERE id = ?").bind(appMatch[1]).first();
+    if (!row) return json({ error: "Applicazione non trovata." }, 404);
+    const manifest = JSON.parse(row.manifest_json);
+    manifest.status = "archived";
+    manifest.updatedAt = new Date().toISOString();
+    await env.DB.prepare("UPDATE apps SET status='archived', manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(manifest), appMatch[1]).run();
+    return json({ ok: true, archived: appMatch[1] });
+  }
+  if (path === "/api/admin/github/releases" && request.method === "GET") {
+    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
+    const headers = { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Admin" };
+    if (env.GITHUB_TOKEN) headers.Authorization = "Bearer " + env.GITHUB_TOKEN;
+    const response = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=30", { headers });
+    if (!response.ok) return json({ error: "GitHub API non disponibile.", status: response.status }, 502);
+    const releases = await response.json();
+    return json({ releases: releases.map(r => ({
+      tag: r.tag_name, name: r.name, url: r.html_url, publishedAt: r.published_at,
+      assets: (r.assets || []).map(a => ({ name: a.name, url: a.browser_download_url, size: a.size, contentType: a.content_type }))
+    })) });
+  }
+  return json({ error: "Endpoint non trovato." }, 404);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/")) {
+      try { return await handleApi(request, env); }
+      catch (error) { return json({ error: "Errore interno del servizio.", detail: String(error) }, 500); }
+    }
+    if (env.ASSETS) return env.ASSETS.fetch(request);
+    return new Response("Lunar assets non configurati.", { status: 503 });
+  }
+};
