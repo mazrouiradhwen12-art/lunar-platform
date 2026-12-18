@@ -572,9 +572,9 @@
             setField(form, "version", release.tag.replace(/^v/i, ""));
             setField(form, "changelog", "Release GitHub: " + release.url);
             if (/\.exe$/i.test(asset.name)) {
-              setField(form, "windowsUrl", asset.url); setField(form, "windowsFile", asset.name); setField(form, "windowsAvailable", true);
+              setField(form, "windowsUrl", asset.url); setField(form, "windowsFile", asset.name); setField(form, "windowsSha", asset.sha256); setField(form, "windowsRelease", release.url); setField(form, "windowsAvailable", true);
             } else if (/\.rpm$/i.test(asset.name)) {
-              setField(form, "rpmUrl", asset.url); setField(form, "rpmFile", asset.name); setField(form, "fedoraAvailable", true); setField(form, "nobaraAvailable", true);
+              setField(form, "rpmUrl", asset.url); setField(form, "rpmFile", asset.name); setField(form, "rpmSha", asset.sha256); setField(form, "rpmRelease", release.url); setField(form, "fedoraAvailable", true); setField(form, "nobaraAvailable", true);
             }
             toast("Release associata al modulo app: completa gli altri campi.");
           });
