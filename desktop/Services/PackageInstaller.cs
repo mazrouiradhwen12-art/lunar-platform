@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net;
 using System.Security.Cryptography;
 
 namespace Lunar.Desktop.Services;
@@ -7,10 +6,10 @@ namespace Lunar.Desktop.Services;
 public sealed class PackageInstaller
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5) };
+    private const long MaximumPackageBytes = 1_500_000_000;
 
     public async Task<string> DownloadAndVerifyAsync(
         PackageInfo package,
-        string appId,
         IProgress<double>? progress,
         CancellationToken cancellationToken = default)
     {
@@ -18,59 +17,81 @@ public sealed class PackageInstaller
             throw new InvalidOperationException("Il download non usa un indirizzo HTTPS valido.");
         if (string.IsNullOrWhiteSpace(package.Sha256) || package.Sha256.Length != 64 || !package.Sha256.All(Uri.IsHexDigit))
             throw new InvalidOperationException("Il pacchetto non ha un checksum SHA-256 valido. Non verrà installato.");
+
         var fileName = Path.GetFileName(string.IsNullOrWhiteSpace(package.FileName) ? uri.AbsolutePath : package.FileName);
-        if (string.IsNullOrWhiteSpace(fileName) || fileName.Contains(Path.DirectorySeparatorChar) || fileName.Contains(Path.AltDirectorySeparatorChar))
+        if (string.IsNullOrWhiteSpace(fileName) || fileName is "." or "..")
             throw new InvalidOperationException("Nome del file non valido.");
 
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Lunar");
-        Directory.CreateDirectory(folder);
-        var finalPath = Path.Combine(folder, fileName);
+        var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Lunar");
+        Directory.CreateDirectory(downloads);
+        var finalPath = Path.Combine(downloads, fileName);
         var partialPath = finalPath + ".download";
 
-        using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var total = response.Content.Headers.ContentLength;
-        await using (var input = await response.Content.ReadAsStreamAsync(cancellationToken))
-        await using (var output = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        try
         {
-            var buffer = new byte[81920];
-            long readTotal = 0;
-            int read;
-            while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
+            using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
+
+            if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidOperationException("Il server ha reindirizzato il download a un indirizzo non HTTPS.");
+            if (response.Content.Headers.ContentLength is long length && length > MaximumPackageBytes)
+                throw new InvalidOperationException("Il pacchetto supera il limite di dimensione consentito.");
+
+            var total = response.Content.Headers.ContentLength;
+            await using (var input = await response.Content.ReadAsStreamAsync(cancellationToken))
+            await using (var output = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
-                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                readTotal += read;
-                if (total.HasValue && total.Value > 0) progress?.Report(Math.Clamp((double)readTotal / total.Value * 100d, 0, 100));
+                var buffer = new byte[81920];
+                long readTotal = 0;
+                int read;
+                while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    readTotal += read;
+                    if (readTotal > MaximumPackageBytes)
+                        throw new InvalidOperationException("Il pacchetto supera il limite di dimensione consentito.");
+                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    if (total.HasValue && total.Value > 0)
+                        progress?.Report(Math.Clamp((double)readTotal / total.Value * 100d, 0, 100));
+                }
             }
+
+            string actualHash;
+            await using (var file = File.OpenRead(partialPath))
+                actualHash = Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken)).ToLowerInvariant();
+
+            var expectedBytes = Convert.FromHexString(package.Sha256.ToLowerInvariant());
+            var actualBytes = Convert.FromHexString(actualHash);
+            if (!CryptographicOperations.FixedTimeEquals(actualBytes, expectedBytes))
+                throw new InvalidDataException("Il checksum SHA-256 non corrisponde. Il file scaricato è stato rimosso.");
+
+            File.Move(partialPath, finalPath, overwrite: true);
+            progress?.Report(100);
+            return finalPath;
         }
-
-        string actualHash;
-        await using (var file = File.OpenRead(partialPath))
-            actualHash = Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken)).ToLowerInvariant();
-
-        if (!CryptographicOperations.FixedTimeEquals(
-            Convert.FromHexString(actualHash),
-            Convert.FromHexString(package.Sha256.ToLowerInvariant())))
+        catch
         {
-            File.Delete(partialPath);
-            throw new InvalidDataException("Il checksum SHA-256 non corrisponde. Il file scaricato è stato eliminato.");
+            try { if (File.Exists(partialPath)) File.Delete(partialPath); } catch { }
+            throw;
         }
-
-        File.Move(partialPath, finalPath, overwrite: true);
-        progress?.Report(100);
-        return finalPath;
     }
 
     public async Task<string> InstallAsync(string downloadedFile, string selectedPlatform, CancellationToken cancellationToken = default)
     {
+        if (!File.Exists(downloadedFile))
+            throw new FileNotFoundException("Il file scaricato non è più presente.", downloadedFile);
+
         if (OperatingSystem.IsWindows())
         {
             if (selectedPlatform == "windows")
             {
-                Process.Start(new ProcessStartInfo { FileName = downloadedFile, UseShellExecute = true });
-                return "Installer Windows avviato. Completa la procedura guidata per terminare l'installazione.";
+                using var process = Process.Start(new ProcessStartInfo { FileName = downloadedFile, UseShellExecute = true })
+                    ?? throw new InvalidOperationException("Non è stato possibile avviare il setup Windows.");
+                await process.WaitForExitAsync(cancellationToken);
+                return process.ExitCode == 0
+                    ? "Installazione Windows completata."
+                    : "Il setup Windows è terminato con codice " + process.ExitCode + ".";
             }
-            return "Pacchetto RPM scaricato. Windows non può installare un pacchetto RPM.";
+            return "Pacchetto RPM scaricato e verificato. Windows non può installare un pacchetto RPM.";
         }
 
         if (OperatingSystem.IsLinux())
@@ -78,8 +99,9 @@ public sealed class PackageInstaller
             if (selectedPlatform == "windows")
             {
                 var wine = FindExecutable("wine");
-                if (wine is null) return "Wine non risulta installato. Il file EXE è stato scaricato nella cartella Download/Lunar; consulta la guida Wine sul sito.";
-                var process = Process.Start(new ProcessStartInfo
+                if (wine is null)
+                    return "Wine non risulta installato. Il file EXE è stato scaricato e verificato nella cartella Download/Lunar; consulta la guida Wine sul sito.";
+                using var process = Process.Start(new ProcessStartInfo
                 {
                     FileName = wine,
                     UseShellExecute = false,
@@ -87,18 +109,21 @@ public sealed class PackageInstaller
                 }) ?? throw new InvalidOperationException("Non è stato possibile avviare Wine.");
                 await process.WaitForExitAsync(cancellationToken);
                 return process.ExitCode == 0
-                    ? "Il programma Windows avviato tramite Wine si è chiuso con esito positivo. Verifica la schermata finale del setup."
+                    ? "Installazione tramite Wine completata. Verifica l'avvio del programma."
                     : "Wine ha terminato con codice " + process.ExitCode + ". Consulta la guida di compatibilità.";
             }
 
             var pkexec = FindExecutable("pkexec");
-            if (pkexec is null) return "pkexec non è disponibile. Il pacchetto è stato scaricato; consulta la guida per installarlo tramite il gestore software.";
+            if (pkexec is null)
+                return "pkexec non è disponibile. Il pacchetto RPM è stato scaricato e verificato; consulta la guida per installarlo tramite il gestore software.";
+
             var install = new ProcessStartInfo { FileName = pkexec, UseShellExecute = false };
             install.ArgumentList.Add("dnf");
             install.ArgumentList.Add("install");
             install.ArgumentList.Add("--assumeyes");
             install.ArgumentList.Add(downloadedFile);
-            using var process = Process.Start(install) ?? throw new InvalidOperationException("Non è stato possibile avviare il gestore pacchetti.");
+            using var process = Process.Start(install)
+                ?? throw new InvalidOperationException("Non è stato possibile avviare il gestore pacchetti.");
             await process.WaitForExitAsync(cancellationToken);
             return process.ExitCode == 0
                 ? "Installazione RPM completata."
