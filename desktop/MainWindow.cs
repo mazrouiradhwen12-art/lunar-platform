@@ -477,7 +477,7 @@ public sealed class MainWindow : Window
         try
         {
             var progress = new Progress<double>(value => _status.Text = "Download " + app.Name + " · " + value.ToString("0") + "%");
-            var downloaded = await _installer.DownloadAndVerifyAsync(package, app.Id, progress);
+            var downloaded = await _installer.DownloadAndVerifyAsync(package, progress);
             var record = new DownloadRecord
             {
                 AppId = app.Id, AppName = app.Name, Version = app.Version,
@@ -489,7 +489,8 @@ public sealed class MainWindow : Window
             var result = await _installer.InstallAsync(downloaded, platform);
             record.Status = result;
             record.UpdatedAt = DateTime.UtcNow;
-            if (result == "Installazione RPM completata.") _state.InstalledVersions[app.Id] = app.Version;
+            if (result == "Installazione RPM completata." || result == "Installazione Windows completata." || result == "Installazione tramite Wine completata. Verifica l'avvio del programma.")
+                _state.InstalledVersions[app.Id] = app.Version;
             SaveLocalState();
             _status.Text = "Operazione completata.";
             await ShowMessageAsync("Lunar · " + app.Name, result);
