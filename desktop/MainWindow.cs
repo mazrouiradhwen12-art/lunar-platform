@@ -255,7 +255,7 @@ public sealed class MainWindow : Window
         var updates = _catalog.Where(app => _state.InstalledVersions.TryGetValue(app.Id, out var installed) && !string.Equals(installed, app.Version, StringComparison.OrdinalIgnoreCase)).ToList();
         foreach (var app in updates) _pageBody.Children.Add(CreateAppCard(app, "Nuova versione: " + app.Version + " · Installata: " + _state.InstalledVersions[app.Id]));
         if (updates.Count == 0) _pageBody.Children.Add(Body("Non risultano aggiornamenti per le applicazioni registrate nella libreria."));
-        _pageBody.Children.Add(ActionButton("Controlla di nuovo", async () => { await LoadCatalogAsync(force: true); SetPage("Aggiornamenti"); }, "#26313D"));
+        _pageBody.Children.Add(AsyncButton("Controlla di nuovo", async () => { await LoadCatalogAsync(force: true); SetPage("Aggiornamenti"); }, "#26313D"));
     }
 
     private void BuildFavorites()
@@ -709,9 +709,18 @@ public sealed class MainWindow : Window
         button.Click += (_, _) => action();
         return button;
     }
-    private static Button ActionButton(string text, Func<Task> action, string background, bool enabled = true, string foreground = "#FFFFFF")
+    private static Button AsyncButton(string text, Func<Task> action, string background, bool enabled = true, string foreground = "#FFFFFF")
     {
-        var button = ActionButton(text, () => { }, background, enabled, foreground);
+        var button = new Button
+        {
+            Content = text,
+            Background = Brush.Parse(background),
+            Foreground = Brush.Parse(foreground),
+            Padding = new Thickness(13, 9),
+            FontSize = 11,
+            IsEnabled = enabled,
+            BorderThickness = new Thickness(0)
+        };
         button.Click += async (_, _) => await action();
         return button;
     }
