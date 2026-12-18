@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Interactivity;
 using Lunar.Desktop.Services;
 using System.Reflection;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -38,8 +39,9 @@ public sealed class MainWindow : Window
         LoadLocalState();
 
         var shell = new Grid { ColumnDefinitions = new ColumnDefinitions("218,*") };
-        Grid.SetColumn(CreateSidebar(), 0);
-        shell.Children.Add(CreateSidebar());
+        var sidebar = CreateSidebar();
+        Grid.SetColumn(sidebar, 0);
+        shell.Children.Add(sidebar);
         var main = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         var header = new Border
         {
