@@ -42,6 +42,9 @@ jobs:
           node --check worker/src/index.js
       - name: Validate Wrangler JSON
         run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
+      - name: Bundle Cloudflare Worker in dry-run mode
+        working-directory: worker
+        run: npx --yes wrangler@4.158.0 deploy --dry-run --outdir ../artifacts/worker
       - name: Validate D1 migration
         run: |
           python - <<'PY'
@@ -58,6 +61,8 @@ jobs:
           test -f website/styles.css
           test -f website/app.js
           test -f website/assets/lunar-mark.svg
+          test -f installer/Lunar-Terms.txt
+          grep -q 'LicenseFile=Lunar-Terms.txt' installer/Lunar.iss
           grep -q 'name="viewport"' website/index.html
           test -f website/_headers
           if grep -Eq '\.style\.[A-Za-z]+\s*=' website/app.js; then
