@@ -216,8 +216,12 @@ async function handleApi(request, env) {
     return json({ authenticated: false }, 200, { "set-cookie": cookieHeader("", 0) });
   }
   if (path.startsWith("/api/admin/")) {
-    if (!sameOrigin(request)) return json({ error: "Origine non valida." }, 403);
-    if (!await requireAdmin(request, env)) return json({ error: "Sessione scaduta. Accedi di nuovo." }, 401);
+    if (!["GET", "HEAD"].includes(request.method) && !sameOrigin(request)) {
+      return json({ error: "Origine non valida." }, 403);
+    }
+    if (!await requireAdmin(request, env)) {
+      return json({ error: "Sessione scaduta. Accedi di nuovo." }, 401);
+    }
   }
   if (path === "/api/admin/apps" && request.method === "GET") {
     const result = await env.DB.prepare("SELECT manifest_json FROM apps ORDER BY updated_at DESC").all();
@@ -233,6 +237,19 @@ async function handleApi(request, env) {
     }
     const manifest = normalizeManifest(body, id);
     if (!isSafeManifest(manifest)) return json({ error: "Gli URL devono essere HTTPS e gli SHA-256 devono contenere 64 caratteri esadecimali." }, 400);
+    if (manifest.status === "published") {
+      const windowsReady = manifest.compatibility.windows.available === true
+        && Boolean(manifest.packages.windows.url)
+        && /^[a-f0-9]{64}$/.test(manifest.packages.windows.sha256)
+        && Boolean(manifest.packages.windows.fileName);
+      const linuxReady = (manifest.compatibility.fedora.available === true || manifest.compatibility.nobara.available === true)
+        && Boolean(manifest.packages.rpm.url)
+        && /^[a-f0-9]{64}$/.test(manifest.packages.rpm.sha256)
+        && Boolean(manifest.packages.rpm.fileName);
+      if (!windowsReady && !linuxReady) {
+        return json({ error: "Per pubblicare serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma compatibile." }, 400);
+      }
+    }
     const encoded = JSON.stringify(manifest);
     await env.DB.prepare("INSERT INTO apps (id, name, category, version, status, manifest_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, version=excluded.version, status=excluded.status, manifest_json=excluded.manifest_json, updated_at=CURRENT_TIMESTAMP")
       .bind(id, manifest.name, manifest.category, manifest.version, manifest.status, encoded).run();
@@ -248,6 +265,19 @@ async function handleApi(request, env) {
     const manifest = normalizeManifest(body, id);
     if (!manifest.name || !manifest.version || !manifest.category || !manifest.description) return json({ error: "Completa nome, versione, categoria e descrizione." }, 400);
     if (!isSafeManifest(manifest)) return json({ error: "URL non sicuro o checksum SHA-256 non valido." }, 400);
+    if (manifest.status === "published") {
+      const windowsReady = manifest.compatibility.windows.available === true
+        && Boolean(manifest.packages.windows.url)
+        && /^[a-f0-9]{64}$/.test(manifest.packages.windows.sha256)
+        && Boolean(manifest.packages.windows.fileName);
+      const linuxReady = (manifest.compatibility.fedora.available === true || manifest.compatibility.nobara.available === true)
+        && Boolean(manifest.packages.rpm.url)
+        && /^[a-f0-9]{64}$/.test(manifest.packages.rpm.sha256)
+        && Boolean(manifest.packages.rpm.fileName);
+      if (!windowsReady && !linuxReady) {
+        return json({ error: "Per pubblicare serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma compatibile." }, 400);
+      }
+    }
     await env.DB.prepare("UPDATE apps SET name=?, category=?, version=?, status=?, manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(manifest.name, manifest.category, manifest.version, manifest.status, JSON.stringify(manifest), id).run();
     return json({ ok: true, id, manifest });
@@ -282,7 +312,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
       try { return await handleApi(request, env); }
-      catch (error) { return json({ error: "Errore interno del servizio.", detail: String(error) }, 500); }
+      catch { return json({ error: "Errore interno del servizio." }, 500); }
     }
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return new Response("Lunar assets non configurati.", { status: 503 });
