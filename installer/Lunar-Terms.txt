@@ -1,0 +1,33 @@
+LUNAR — CONDIZIONI DI INSTALLAZIONE
+Versione 1.0 · 18 dicembre 2026
+
+LEGGI PRIMA DI CONTINUARE
+
+Premendo “Accetto” nel programma di installazione, confermi di aver letto le seguenti informazioni.
+
+1. COSA INSTALLA LUNAR
+Lunar è un'applicazione desktop per consultare un catalogo di software, scaricare pacchetti e avviare le procedure d'installazione supportate dal sistema operativo. L'installazione di Lunar non implica l'installazione automatica di tutte le applicazioni presenti nel catalogo.
+
+2. SOFTWARE DI TERZE PARTI
+Le applicazioni presenti nel catalogo possono essere sviluppate e distribuite da soggetti diversi dal progetto Lunar. I relativi nomi, marchi, file e licenze restano dei rispettivi titolari. Prima di installare un'applicazione, controlla la sua descrizione, compatibilità, provenienza e licenza. Lunar non modifica le condizioni stabilite dai singoli sviluppatori.
+
+3. DOWNLOAD E VERIFICA
+Lunar richiede indirizzi HTTPS e controlla il digest SHA-256 dei pacchetti prima di avviarli. Questo controllo rileva differenze rispetto al digest pubblicato, ma non costituisce una certificazione indipendente del produttore o del contenuto. Non installare pacchetti provenienti da fonti che non riconosci.
+
+4. AUTORIZZAZIONI E CARTELLA DI INSTALLAZIONE
+Alcune operazioni richiedono l'autorizzazione del sistema operativo. Su Windows scegli una cartella dedicata esclusivamente a Lunar: durante un aggiornamento o una reinstallazione, i file presenti nella cartella di installazione selezionata vengono sostituiti. Le preferenze personali sono conservate separatamente nella cartella dati dell'utente.
+
+5. DATI E CONNESSIONE
+Lunar non richiede un account utente. Preferiti, cronologia e preferenze del client sono conservati localmente sul computer. Per mostrare il catalogo e scaricare i pacchetti, Lunar deve comunicare con i servizi web e i server di distribuzione indicati nel programma; tali servizi possono ricevere i normali dati tecnici necessari a gestire le richieste di rete.
+
+6. COMPATIBILITÀ E RESPONSABILITÀ DELL'UTENTE
+Controlla che il pacchetto sia destinato al tuo sistema operativo e alla tua architettura. Prima di installare o aggiornare programmi, conserva copie di sicurezza dei dati importanti. Non interrompere un'installazione del sistema operativo mentre sta modificando i pacchetti.
+
+7. DISPONIBILITÀ
+Il catalogo, i collegamenti e i pacchetti possono cambiare o diventare temporaneamente non disponibili. La presenza di una scheda non garantisce che una versione resti disponibile per sempre.
+
+8. CONTATTI E SEGNALAZIONI
+Per segnalare problemi o richiedere chiarimenti, utilizza:
+https://github.com/mazrouiradh12-art/lunar-platform/issues
+
+Queste condizioni riguardano il programma Lunar e la sua procedura d'installazione. Non sostituiscono le licenze, le informative o i termini dei servizi di terze parti.
