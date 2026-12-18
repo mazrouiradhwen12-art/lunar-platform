@@ -86,7 +86,7 @@ La pagina Download v2 cerca la release configurata con tag `v2.0.0`. La release 
 - Wine è un percorso alternativo; il pacchetto RPM è l'installazione nativa.
 - Nessun account utente o sincronizzazione cloud; preferiti, cronologia e preferenze sono locali.
 - Il setup Inno Setup usa lo stesso AppId del vecchio launcher per l'aggiornamento. Le impostazioni utente restano fuori dalla cartella programma.
-- Non è ancora fornita una licenza/EULA: prima del rilascio, l'editore deve inserire e approvare i termini da mostrare nel wizard.
+- Il setup mostra una pagina di condizioni di installazione; è un testo operativo preliminare, non sostituisce la licenza del software né i termini dei programmi di terze parti. L'editore deve approvarlo prima della distribuzione pubblica.
 - La firma Authenticode non è configurata. Non promettere assenza di avvisi SmartScreen.
 - La dimensione delle build self-contained va misurata e ottimizzata; il primo skeleton Avalonia era circa 46 MB.
 - Installazione, aggiornamento, annullamento, rollback e disinstallazione devono essere provati su macchine Windows e Fedora/Nobara reali prima del rilascio.
