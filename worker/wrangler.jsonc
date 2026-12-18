@@ -17,6 +17,7 @@
     }
   ],
   "vars": {
-    "GITHUB_REPOSITORY": "mazrouiradhwen12-art/lunar-platform"
+    "GITHUB_REPOSITORY": "mazrouiradhwen12-art/lunar-platform",
+    "LUNAR_RELEASE_TAG": "v2.0.0"
   }
 }
