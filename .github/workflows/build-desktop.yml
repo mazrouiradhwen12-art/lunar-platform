@@ -1,29 +1,146 @@
-name: Build Lunar Desktop
+name: Build and verify Lunar v2
+
 on:
-  workflow_dispatch:
   push:
     branches: [ "rebuild/lunar-platform-v2" ]
-    paths: [ "desktop/**", ".github/workflows/build-desktop.yml" ]
+    paths:
+      - "desktop/**"
+      - "installer/**"
+      - "worker/**"
+      - "website/**"
+      - ".github/workflows/build-desktop.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "desktop/**"
+      - "installer/**"
+      - "worker/**"
+      - "website/**"
+      - ".github/workflows/build-desktop.yml"
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: lunar-v2-checks
+  cancel-in-progress: true
+
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - rid: win-x64
-            os: windows-latest
-          - rid: linux-x64
-            os: ubuntu-latest
-    runs-on: ${{ matrix.os }}
+  validate:
+    name: Validate website, Worker and database schema
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check JavaScript syntax
+        run: |
+          node --check website/app.js
+          node --check worker/src/index.js
+      - name: Validate Wrangler JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
+      - name: Validate D1 migration
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          sql = Path("worker/migrations/0001_init.sql").read_text()
+          db = sqlite3.connect(":memory:")
+          db.executescript(sql)
+          print("D1 migration SQL OK")
+          PY
+      - name: Verify static website assets
+        run: |
+          test -f website/index.html
+          test -f website/styles.css
+          test -f website/app.js
+          test -f website/assets/lunar-mark.svg
+          grep -q 'name="viewport"' website/index.html
+
+  build-windows:
+    name: Build Windows desktop and setup
+    needs: validate
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Publish desktop app
-        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o artifacts/${{ matrix.rid }}
-      - uses: actions/upload-artifact@v4
+      - name: Publish self-contained Windows desktop
+        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r win-x64 --self-contained true -o artifacts/win-x64
+      - name: Check executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path artifacts/win-x64/Lunar.exe)) { throw "Lunar.exe missing" }
+          Write-Host "Lunar.exe size: $((Get-Item artifacts/win-x64/Lunar.exe).Length) bytes"
+      - name: Install Inno Setup 7
+        shell: pwsh
+        run: winget install --id JRSoftware.InnoSetup.7 --exact --silent --accept-package-agreements --accept-source-agreements
+      - name: Build Lunar-Setup.exe
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles(x86)\Inno Setup 7\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$iscc) {
+            $roots = @("$env:LOCALAPPDATA\Programs", "$env:ProgramFiles", "$env:ProgramFiles(x86)")
+            $iscc = (Get-ChildItem -Path $roots -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          }
+          if (!$iscc) { throw "ISCC.exe not found" }
+          & $iscc installer/Lunar.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
+          if (!(Test-Path release/Lunar-Setup.exe)) { throw "Lunar-Setup.exe missing" }
+      - name: Upload Windows setup
+        uses: actions/upload-artifact@v4
         with:
-          name: Lunar-Desktop-${{ matrix.rid }}
-          path: artifacts/${{ matrix.rid }}/
+          name: Lunar-Setup-Windows-x64
+          path: release/Lunar-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload unpackaged Windows app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lunar-Desktop-Windows-x64
+          path: artifacts/win-x64/
+          if-no-files-found: error
+          retention-days: 30
+
+  build-linux:
+    name: Build Fedora and Nobara RPM
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish self-contained Linux desktop
+        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r linux-x64 --self-contained true -o artifacts/linux-x64
+      - name: Check executable
+        run: |
+          test -x artifacts/linux-x64/Lunar
+          file artifacts/linux-x64/Lunar
+      - name: Install RPM build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+      - name: Build RPM package
+        run: |
+          mkdir -p "$HOME/rpmbuild"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+          tar -czf "$HOME/rpmbuild/SOURCES/lunar-2.0.0.tar.gz" -C artifacts/linux-x64 .
+          rpmbuild -bb --define "_topdir $HOME/rpmbuild" desktop/packaging/lunar.spec
+          mkdir -p release
+          find "$HOME/rpmbuild/RPMS" -name '*.rpm' -exec cp {} release/ \;
+          test -n "$(find release -name '*.rpm' -print -quit)"
+      - name: Upload RPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lunar-RPM-Fedora-Nobara-x86_64
+          path: release/*.rpm
+          if-no-files-found: error
+          retention-days: 30
