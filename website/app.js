@@ -336,6 +336,36 @@
     };
     addList("Funzionalità", app.features);
     addList("Requisiti", app.requirements);
+    const compatibility = app.compatibility || {};
+    const compatibilitySection = document.createElement("section");
+    compatibilitySection.className = "detail-section";
+    const compatibilityTitle = document.createElement("h3");
+    compatibilityTitle.textContent = "Compatibilità";
+    const compatibilityList = document.createElement("ul");
+    for (const [label, key] of [["Windows", "windows"], ["Fedora", "fedora"], ["Nobara", "nobara"]]) {
+      const entry = compatibility[key] || {};
+      const li = document.createElement("li");
+      li.textContent = label + ": " + (entry.available ? "Disponibile" : "Non pubblicato")
+        + (entry.minimumVersion ? " · versione minima " + entry.minimumVersion : "")
+        + (Array.isArray(entry.architectures) && entry.architectures.length ? " · " + entry.architectures.join(", ") : "");
+      compatibilityList.append(li);
+    }
+    compatibilitySection.append(compatibilityTitle, compatibilityList);
+    root.append(compatibilitySection);
+    const packages = app.packages || {};
+    const packageRows = [["Windows", packages.windows], ["RPM", packages.rpm]].filter(([label, pkg]) => pkg?.fileName);
+    if (packageRows.length) {
+      const section = document.createElement("section");
+      section.className = "detail-section";
+      const h3 = document.createElement("h3"); h3.textContent = "Pacchetti";
+      const ul = document.createElement("ul");
+      packageRows.forEach(([label, pkg]) => {
+        const li = document.createElement("li");
+        li.textContent = label + ": " + pkg.fileName + (pkg.size ? " · " + pkg.size : "") + (pkg.version ? " · v" + pkg.version : "");
+        ul.append(li);
+      });
+      section.append(h3, ul); root.append(section);
+    }
     const guides = app.guides || {};
     const guideList = [
       ["Guida Windows", guides.windows?.instructions],
@@ -355,6 +385,19 @@
       const pre = document.createElement("pre"); pre.textContent = commands.join("\n");
       section.append(h3, pre); root.append(section);
     }
+    const problems = Array.isArray(guides.troubleshooting) ? guides.troubleshooting : [];
+    if (problems.length) {
+      const section = document.createElement("section"); section.className = "detail-section";
+      const h3 = document.createElement("h3"); h3.textContent = "Problemi comuni";
+      const list = document.createElement("ul");
+      problems.forEach(item => {
+        const li = document.createElement("li");
+        li.textContent = typeof item === "string" ? item : [item.problem, item.solution].filter(Boolean).join(" — ");
+        list.append(li);
+      });
+      section.append(h3, list); root.append(section);
+    }
+    addList("Cronologia versioni", app.changelog);
     const screenshots = (app.graphics?.screenshots || []).map(safeHttpUrl).filter(Boolean);
     if (screenshots.length) {
       const section = document.createElement("section"); section.className = "detail-section";
