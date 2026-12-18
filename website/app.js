@@ -91,8 +91,15 @@
     }
   }
   function currentRoute() {
-    if (new URLSearchParams(location.search).has("admin")) return "admin";
-    return (location.hash || "#home").slice(1);
+    const hasAdminQuery = new URLSearchParams(location.search).has("admin");
+    const hashRoute = (location.hash || "").slice(1);
+    if (hasAdminQuery && (!hashRoute || hashRoute === "admin")) return "admin";
+    if (hasAdminQuery && hashRoute !== "admin") {
+      const url = new URL(location.href);
+      url.searchParams.delete("admin");
+      history.replaceState(null, "", url.pathname + url.search + location.hash);
+    }
+    return hashRoute || "home";
   }
   function renderRoute() {
     const route = currentRoute();
@@ -123,6 +130,28 @@
   $$("[data-route]").forEach(link => link.addEventListener("click", () => {
     if (link.dataset.route === "admin") routeTo("admin");
   }));
+
+  async function loadLunarDownloads() {
+    const windows = $("#windowsDownload");
+    const rpm = $("#rpmDownload");
+    try {
+      const data = await api("/downloads/lunar");
+      const configure = (element, file, label) => {
+        if (!element || !file?.url || !/^[a-f0-9]{64}$/i.test(file.sha256 || "")) return;
+        element.href = safeHttpUrl(file.url) || "#";
+        element.target = "_blank";
+        element.rel = "noopener noreferrer";
+        element.classList.remove("button-disabled");
+        element.classList.add("button-dark");
+        element.removeAttribute("aria-disabled");
+        element.textContent = label + (file.version ? " · " + file.version : "");
+      };
+      configure(windows, data.windows, "Scarica Lunar per Windows");
+      configure(rpm, data.rpm, "Scarica Lunar per Fedora / Nobara");
+    } catch {
+      // Keep the disabled placeholder until the verified release is published.
+    }
+  }
 
   async function loadCatalog(force = false) {
     if (apps.length && !force) { renderStore(); return; }
@@ -597,4 +626,5 @@
     history.replaceState(null, "", location.pathname + location.search + "#home");
   }
   renderRoute();
+  loadLunarDownloads();
 })();
