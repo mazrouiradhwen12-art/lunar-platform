@@ -154,7 +154,7 @@ jobs:
           mkdir -p release
           find "$HOME/rpmbuild/RPMS" -name '*.rpm' -exec cp {} release/ \;
           test -n "$(find release -name '*.rpm' -print -quit)"
-          sha256sum release/*.rpm > release/SHA256SUMS
+          sha256sum release/*.rpm | sed 's#release/##' > release/SHA256SUMS
       - name: Upload RPM
         uses: actions/upload-artifact@v4
         with:
