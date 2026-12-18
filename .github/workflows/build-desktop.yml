@@ -47,16 +47,16 @@ jobs:
           db.executescript(sql)
           print("D1 migration SQL OK")
           PY
-      - name: Verify static website assets
+      - name: Verify static website assets and installer terms
         run: |
           test -f website/index.html
           test -f website/styles.css
           test -f website/app.js
           test -f website/assets/lunar-mark.svg
+          test -f website/_headers
           test -f installer/Lunar-Terms.txt
           grep -q 'LicenseFile=Lunar-Terms.txt' installer/Lunar.iss
           grep -q 'name="viewport"' website/index.html
-          test -f website/_headers
           if grep -Eq '\.style\.[A-Za-z]+\s*=' website/app.js; then
             echo "Inline style assignments violate the site's CSP."
             exit 1
@@ -104,9 +104,10 @@ jobs:
           & $iscc installer/Lunar.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
           if (!(Test-Path release/Lunar-Setup.exe)) { throw "Lunar-Setup.exe missing" }
-          "$((Get-FileHash release/Lunar-Setup.exe -Algorithm SHA256).Hash.ToLower())  Lunar-Setup.exe" | Out-File -Encoding ascii release/Lunar-Setup.exe.sha256
+          $hash = (Get-FileHash release/Lunar-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Lunar-Setup.exe" | Set-Content -Encoding ascii release/Lunar-Setup.exe.sha256
           $expected = (Get-Content release/Lunar-Setup.exe.sha256 -Raw).Trim()
-          if ($expected -ne "$((Get-FileHash release/Lunar-Setup.exe -Algorithm SHA256).Hash.ToLower())  Lunar-Setup.exe") { throw "Windows setup checksum verification failed" }
+          if ($expected -ne "$hash  Lunar-Setup.exe") { throw "Windows setup checksum verification failed" }
       - name: Upload Windows setup
         uses: actions/upload-artifact@v4
         with:
@@ -143,7 +144,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y rpm
-      - name: Build RPM package
+      - name: Build and verify RPM package
         run: |
           mkdir -p "$HOME/rpmbuild"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
           tar -czf "$HOME/rpmbuild/SOURCES/lunar-2.0.0.tar.gz" -C artifacts/linux-x64 .
@@ -156,29 +157,9 @@ jobs:
           sha256sum release/*.rpm | sed 's#release/##' > release/SHA256SUMS
           (cd release && sha256sum --check SHA256SUMS)
           rpm --checksig release/*.rpm
-          rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}\n' release/*.rpm
-          rpm -qpl release/*.rpm | grep -q '^/usr/share/applications/lunar.desktop
-      - name: Upload RPM
-        uses: actions/upload-artifact@v4
-        with:
-          name: Lunar-RPM-Fedora-Nobara-x86_64
-          path: |
-            release/*.rpm
-            release/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 30
-
-          rpm -qpl release/*.rpm | grep -q '^/opt/lunar/Lunar
-      - name: Upload RPM
-        uses: actions/upload-artifact@v4
-        with:
-          name: Lunar-RPM-Fedora-Nobara-x86_64
-          path: |
-            release/*.rpm
-            release/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 30
-
+          rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}' release/*.rpm
+          rpm -qpl release/*.rpm | grep -Fxq '/usr/share/applications/lunar.desktop'
+          rpm -qpl release/*.rpm | grep -Fxq '/opt/lunar/Lunar'
       - name: Upload RPM
         uses: actions/upload-artifact@v4
         with:
