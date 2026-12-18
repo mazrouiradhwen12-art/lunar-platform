@@ -9,7 +9,7 @@ on:
       - "installer/**"
       - "worker/**"
       - "website/**"
-      - ".github/workflows/build-desktop.yml"
+      - ".github/workflows/**"
   pull_request:
     branches: [ "main" ]
     paths:
@@ -17,7 +17,7 @@ on:
       - "installer/**"
       - "worker/**"
       - "website/**"
-      - ".github/workflows/build-desktop.yml"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
@@ -40,6 +40,26 @@ jobs:
         run: |
           node --check website/app.js
           node --check worker/src/index.js
+      - name: Run Worker API regression tests
+        working-directory: worker
+        run: npm test
+      - name: Verify public Store navigation and route coverage
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const html = fs.readFileSync("website/index.html", "utf8");
+          const app = fs.readFileSync("website/app.js", "utf8");
+          assert.match(html, /<a href="#store" data-route="store">Store<\/a>/);
+          assert.match(html, /<a href="#store">Store<\/a>/);
+          assert.match(html, /data-page="store"/);
+          assert.match(app, /"store"/);
+          for (const route of ["home", "presentazione", "download", "installazione", "supporto", "store", "system"]) {
+            assert.ok(html.includes('data-page="' + route + '"'), "Missing page: " + route);
+            assert.ok(app.includes('"' + route + '"'), "Missing route handling: " + route);
+          }
+          console.log("Website navigation and routes OK");
+          NODE
       - name: Validate Wrangler JSON
         run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
       - name: Bundle Cloudflare Worker in dry-run mode
