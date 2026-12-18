@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS lunar_apps_v2 (
 );
 
 CREATE INDEX IF NOT EXISTS idx_lunar_apps_v2_status_name
-  ON apps(status, name COLLATE NOCASE);
+  ON lunar_apps_v2(status, name COLLATE NOCASE);
 
 CREATE TABLE IF NOT EXISTS lunar_admin_login_attempts (
   ip_hash TEXT PRIMARY KEY,
