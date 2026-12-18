@@ -6,3 +6,5 @@
 /* CSP-safe interaction states */
 .app-card-footer .button.is-disabled{opacity:.55;cursor:not-allowed}
 .app-card h3.clickable-title{cursor:pointer}
+
+@media (min-width:701px) and (max-width:900px){.header-inner{gap:12px}.main-nav{gap:10px}.main-nav a{font-size:10px}.header-download{padding-left:10px;padding-right:10px}}
