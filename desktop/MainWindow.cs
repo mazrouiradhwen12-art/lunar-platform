@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Lunar.Desktop.Services;
 using System.Reflection;
 using System.Diagnostics;
@@ -27,6 +28,9 @@ public sealed class MainWindow : Window
     private readonly string _configDirectory;
     private string _currentPage = "Home";
     private bool _catalogLoading;
+    private readonly DispatcherTimer _autoUpdateTimer = new() { Interval = TimeSpan.FromHours(6) };
+    private bool _automaticUpdateCheckRunning;
+    private string _lastNotifiedUpdateSignature = "";
 
     public MainWindow()
     {
@@ -79,10 +83,15 @@ public sealed class MainWindow : Window
         shell.Children.Add(main);
         Content = shell;
 
+        _autoUpdateTimer.Tick += async (_, _) => await CheckAutomaticUpdatesAsync(refreshCatalog: true);
+        Closed += (_, _) => _autoUpdateTimer.Stop();
         Opened += async (_, _) =>
         {
             SetPage("Home");
             await LoadCatalogAsync();
+            ConfigureAutoUpdateTimer();
+            if (_state.UpdateMode == "auto")
+                await CheckAutomaticUpdatesAsync(refreshCatalog: false);
         };
     }
 
@@ -299,7 +308,10 @@ public sealed class MainWindow : Window
         {
             _state.UpdateMode = updates.SelectedIndex == 1 ? "auto" : "manual";
             SaveLocalState();
-            _status.Text = "Preferenza aggiornamenti salvata. Gli aggiornamenti non vengono installati in silenzio.";
+            ConfigureAutoUpdateTimer();
+            _status.Text = "Preferenza aggiornamenti salvata. I controlli automatici avvengono ogni 6 ore mentre Lunar è aperto; l'installazione richiede conferma.";
+            if (_state.UpdateMode == "auto")
+                _ = CheckAutomaticUpdatesAsync(refreshCatalog: true);
         };
         _pageBody.Children.Add(SettingRow("Aggiornamenti", "La modalità automatica controlla e notifica; l'installazione richiede la tua conferma.", updates));
         _pageBody.Children.Add(Heading("Dati locali", 20));
@@ -555,6 +567,13 @@ public sealed class MainWindow : Window
     private async Task InstallAppAsync(LunarApp app)
     {
         var platform = EffectivePlatform(app);
+        if (platform == "linux" && (!OperatingSystem.IsLinux() || !IsFedoraOrNobara()))
+        {
+            await ShowMessageAsync("Sistema non compatibile", OperatingSystem.IsLinux()
+                ? "L'installazione RPM automatica è supportata soltanto su Fedora e Nobara. Nessun comando di sistema verrà eseguito."
+                : "Un pacchetto RPM può essere installato soltanto su Fedora o Nobara. Usa Lunar sul sistema di destinazione.");
+            return;
+        }
         var package = GetPackage(app, platform);
         if (package is null)
         {
@@ -597,6 +616,56 @@ public sealed class MainWindow : Window
         {
             _status.Text = "Operazione non completata.";
             await ShowMessageAsync("Errore di download o installazione", ex.Message);
+        }
+    }
+
+    private void ConfigureAutoUpdateTimer()
+    {
+        _autoUpdateTimer.Stop();
+        if (_state.UpdateMode == "auto")
+            _autoUpdateTimer.Start();
+    }
+
+    private async Task CheckAutomaticUpdatesAsync(bool refreshCatalog)
+    {
+        if (_automaticUpdateCheckRunning || _catalogLoading || _state.UpdateMode != "auto")
+            return;
+
+        _automaticUpdateCheckRunning = true;
+        try
+        {
+            if (refreshCatalog)
+                await LoadCatalogAsync(force: true);
+
+            var updates = _catalog
+                .Where(app => _state.InstalledVersions.TryGetValue(app.Id, out var installed)
+                    && !string.Equals(installed, app.Version, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (updates.Count == 0)
+            {
+                _lastNotifiedUpdateSignature = "";
+                return;
+            }
+
+            var signature = string.Join("|", updates.Select(app => app.Id + ":" + app.Version));
+            if (signature == _lastNotifiedUpdateSignature)
+                return;
+
+            _lastNotifiedUpdateSignature = signature;
+            _status.Text = updates.Count + " aggiornamenti disponibili · installazione sempre previa conferma.";
+            await ShowMessageAsync("Aggiornamenti disponibili",
+                updates.Count + (updates.Count == 1 ? " aggiornamento è" : " aggiornamenti sono") +
+                " disponibili. Apri la sezione Aggiornamenti per controllare i dettagli e scegliere cosa installare. Lunar non installa nulla automaticamente.");
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Controllo aggiornamenti non riuscito: " + ex.Message;
+        }
+        finally
+        {
+            _automaticUpdateCheckRunning = false;
         }
     }
 
@@ -726,10 +795,45 @@ public sealed class MainWindow : Window
     private static PackageInfo? GetPackage(LunarApp app, string platform)
     {
         if (platform == "windows")
-            return app.Compatibility.Windows.Available && IsHttps(app.Packages.Windows.Url) ? app.Packages.Windows : null;
+        {
+            var package = app.Packages.Windows;
+            return app.Compatibility.Windows.Available
+                && IsHttps(package.Url)
+                && SupportsArchitecture(package, app.Compatibility.Windows.Architectures)
+                    ? package : null;
+        }
+
         var compatibleLinux = app.Compatibility.Fedora.Available || app.Compatibility.Nobara.Available;
-        return compatibleLinux && IsHttps(app.Packages.Rpm.Url) ? app.Packages.Rpm : null;
+        var rpm = app.Packages.Rpm;
+        var linuxArchitectures = app.Compatibility.Fedora.Architectures
+            .Concat(app.Compatibility.Nobara.Architectures);
+        return compatibleLinux && IsHttps(rpm.Url) && SupportsArchitecture(rpm, linuxArchitectures)
+            ? rpm : null;
     }
+
+    private static bool SupportsArchitecture(PackageInfo package, IEnumerable<string> compatibilityArchitectures)
+    {
+        var advertised = package.Architectures
+            .Concat(compatibilityArchitectures)
+            .Select(NormalizeArchitecture)
+            .Where(value => value.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var host = NormalizeArchitecture(RuntimeInformation.OSArchitecture.ToString());
+
+        // The current published Lunar installers are x64-only. An explicit catalog
+        // architecture list may add support for another architecture in a later release.
+        return advertised.Count > 0 ? advertised.Contains(host) : host == "x64";
+    }
+
+    private static string NormalizeArchitecture(string value) =>
+        value.Trim().ToLowerInvariant() switch
+        {
+            "x64" or "x86_64" or "amd64" or "x86-64" => "x64",
+            "arm64" or "aarch64" => "arm64",
+            "x86" or "i386" or "i686" => "x86",
+            _ => value.Trim().ToLowerInvariant()
+        };
 
     private static bool ValidPackage(PackageInfo package) =>
         IsHttps(package.Url) &&
