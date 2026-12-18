@@ -174,7 +174,8 @@ async function parseBody(request) {
 }
 async function loginRateLimit(request, env) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(ip)));
+  const ipKey = await hmacKey(env.SESSION_SECRET);
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", ipKey, encoder.encode(ip)));
   const key = toBase64Url(digest);
   const now = Math.floor(Date.now() / 1000);
   const row = await env.DB.prepare("SELECT window_start, attempts FROM lunar_admin_login_attempts WHERE ip_hash = ?").bind(key).first();
@@ -245,7 +246,7 @@ async function handleApi(request, env) {
   }
   if (path === "/api/admin/session" && request.method === "POST") {
     if (!sameOrigin(request)) return json({ error: "Origine non valida." }, 403);
-    if (!env.ADMIN_TOKEN || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return json({ error: "Autenticazione non configurata correttamente sul server." }, 503);
+    if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 32 || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return json({ error: "Autenticazione non configurata correttamente sul server. Entrambi i segreti devono essere lunghi almeno 32 caratteri." }, 503);
     let body;
     try { body = await parseBody(request); } catch { return json({ error: "Richiesta non valida." }, 400); }
     const rate = await loginRateLimit(request, env);
