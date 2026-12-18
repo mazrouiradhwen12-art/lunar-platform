@@ -231,7 +231,7 @@
     install.textContent = pkg ? "INSTALLA PER " + (platform === "windows" ? "WINDOWS" : "FEDORA / NOBARA") : "NON DISPONIBILE";
     install.href = pkg ? safeHttpUrl(pkg.url) : "#";
     if (pkg) { install.target = "_blank"; install.rel = "noopener noreferrer"; }
-    else { install.setAttribute("aria-disabled", "true"); install.style.opacity = ".55"; install.addEventListener("click", e => e.preventDefault()); }
+    else { install.classList.add("is-disabled"); install.setAttribute("aria-disabled", "true"); install.addEventListener("click", e => e.preventDefault()); }
     const favorite = document.createElement("button");
     favorite.className = "button button-outline";
     favorite.type = "button";
@@ -251,7 +251,7 @@
     card.append(secondary);
     card.addEventListener("dblclick", () => openDetails(app));
     title.addEventListener("click", () => openDetails(app));
-    title.style.cursor = "pointer";
+    title.classList.add("clickable-title");
     return card;
   }
   function openPlatformModal(app) {
