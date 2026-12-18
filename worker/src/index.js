@@ -155,14 +155,14 @@ async function loginRateLimit(request, env) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(ip)));
   const key = toBase64Url(digest);
   const now = Math.floor(Date.now() / 1000);
-  const row = await env.DB.prepare("SELECT window_start, attempts FROM admin_login_attempts WHERE ip_hash = ?").bind(key).first();
+  const row = await env.DB.prepare("SELECT window_start, attempts FROM lunar_admin_login_attempts WHERE ip_hash = ?").bind(key).first();
   if (row && now - row.window_start < 900 && row.attempts >= 8) return { limited: true, key, now };
   return { limited: false, key, now, row };
 }
 async function recordLoginFailure(env, rate) {
   const start = rate.row && rate.now - rate.row.window_start < 900 ? rate.row.window_start : rate.now;
   const attempts = rate.row && rate.now - rate.row.window_start < 900 ? rate.row.attempts + 1 : 1;
-  await env.DB.prepare("INSERT INTO admin_login_attempts (ip_hash, window_start, attempts) VALUES (?, ?, ?) ON CONFLICT(ip_hash) DO UPDATE SET window_start=excluded.window_start, attempts=excluded.attempts")
+  await env.DB.prepare("INSERT INTO lunar_admin_login_attempts (ip_hash, window_start, attempts) VALUES (?, ?, ?) ON CONFLICT(ip_hash) DO UPDATE SET window_start=excluded.window_start, attempts=excluded.attempts")
     .bind(rate.key, start, attempts).run();
 }
 async function requireAdmin(request, env) {
@@ -174,7 +174,7 @@ async function handleApi(request, env) {
   if (path === "/api/health") return json({ ok: true, service: "lunar-platform-api", version: 2 });
   if (path === "/api/catalog" && request.method === "GET") {
     try {
-      const result = await env.DB.prepare("SELECT manifest_json FROM apps WHERE status = 'published' ORDER BY name COLLATE NOCASE").all();
+      const result = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published' ORDER BY name COLLATE NOCASE").all();
       const apps = (result.results || []).map(row => {
         try { return JSON.parse(row.manifest_json); } catch { return null; }
       }).filter(Boolean);
@@ -185,7 +185,7 @@ async function handleApi(request, env) {
   }
   if (path.startsWith("/api/catalog/") && request.method === "GET") {
     const id = decodeURIComponent(path.slice("/api/catalog/".length));
-    const row = await env.DB.prepare("SELECT manifest_json FROM apps WHERE id = ? AND status = 'published'").bind(id).first();
+    const row = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ? AND status = 'published'").bind(id).first();
     if (!row) return json({ error: "Applicazione non trovata." }, 404);
     return json(JSON.parse(row.manifest_json));
   }
@@ -207,7 +207,7 @@ async function handleApi(request, env) {
       await recordLoginFailure(env, rate);
       return json({ error: "Credenziali non valide." }, 401);
     }
-    await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_hash = ?").bind(rate.key).run();
+    await env.DB.prepare("DELETE FROM lunar_admin_login_attempts WHERE ip_hash = ?").bind(rate.key).run();
     const session = await createSession(env.SESSION_SECRET);
     return json({ authenticated: true }, 200, { "set-cookie": cookieHeader(session, SESSION_SECONDS) });
   }
@@ -224,7 +224,7 @@ async function handleApi(request, env) {
     }
   }
   if (path === "/api/admin/apps" && request.method === "GET") {
-    const result = await env.DB.prepare("SELECT manifest_json FROM apps ORDER BY updated_at DESC").all();
+    const result = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 ORDER BY updated_at DESC").all();
     const apps = (result.results || []).map(row => { try { return JSON.parse(row.manifest_json); } catch { return null; } }).filter(Boolean);
     return json({ apps });
   }
@@ -251,7 +251,7 @@ async function handleApi(request, env) {
       }
     }
     const encoded = JSON.stringify(manifest);
-    await env.DB.prepare("INSERT INTO apps (id, name, category, version, status, manifest_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, version=excluded.version, status=excluded.status, manifest_json=excluded.manifest_json, updated_at=CURRENT_TIMESTAMP")
+    await env.DB.prepare("INSERT INTO lunar_apps_v2 (id, name, category, version, status, manifest_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, version=excluded.version, status=excluded.status, manifest_json=excluded.manifest_json, updated_at=CURRENT_TIMESTAMP")
       .bind(id, manifest.name, manifest.category, manifest.version, manifest.status, encoded).run();
     return json({ ok: true, id, manifest });
   }
@@ -260,7 +260,7 @@ async function handleApi(request, env) {
     let body;
     try { body = await parseBody(request); } catch (error) { return json({ error: String(error.message || "JSON non valido.") }, 400); }
     const id = appMatch[1];
-    const exists = await env.DB.prepare("SELECT id FROM apps WHERE id = ?").bind(id).first();
+    const exists = await env.DB.prepare("SELECT id FROM lunar_apps_v2 WHERE id = ?").bind(id).first();
     if (!exists) return json({ error: "Applicazione non trovata." }, 404);
     const manifest = normalizeManifest(body, id);
     if (!manifest.name || !manifest.version || !manifest.category || !manifest.description) return json({ error: "Completa nome, versione, categoria e descrizione." }, 400);
@@ -278,17 +278,17 @@ async function handleApi(request, env) {
         return json({ error: "Per pubblicare serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma compatibile." }, 400);
       }
     }
-    await env.DB.prepare("UPDATE apps SET name=?, category=?, version=?, status=?, manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    await env.DB.prepare("UPDATE lunar_apps_v2 SET name=?, category=?, version=?, status=?, manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(manifest.name, manifest.category, manifest.version, manifest.status, JSON.stringify(manifest), id).run();
     return json({ ok: true, id, manifest });
   }
   if (appMatch && request.method === "DELETE") {
-    const row = await env.DB.prepare("SELECT manifest_json FROM apps WHERE id = ?").bind(appMatch[1]).first();
+    const row = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ?").bind(appMatch[1]).first();
     if (!row) return json({ error: "Applicazione non trovata." }, 404);
     const manifest = JSON.parse(row.manifest_json);
     manifest.status = "archived";
     manifest.updatedAt = new Date().toISOString();
-    await env.DB.prepare("UPDATE apps SET status='archived', manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(manifest), appMatch[1]).run();
+    await env.DB.prepare("UPDATE lunar_apps_v2 SET status='archived', manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(manifest), appMatch[1]).run();
     return json({ ok: true, archived: appMatch[1] });
   }
   if (path === "/api/admin/github/releases" && request.method === "GET") {
@@ -301,7 +301,7 @@ async function handleApi(request, env) {
     const releases = await response.json();
     return json({ releases: releases.map(r => ({
       tag: r.tag_name, name: r.name, url: r.html_url, publishedAt: r.published_at,
-      assets: (r.assets || []).map(a => ({ name: a.name, url: a.browser_download_url, size: a.size, contentType: a.content_type }))
+      assets: (r.assets || []).map(a => ({ name: a.name, url: a.browser_download_url, size: a.size, contentType: a.content_type, sha256: String(a.digest || "").replace(/^sha256:/i, "") }))
     })) });
   }
   return json({ error: "Endpoint non trovato." }, 404);
