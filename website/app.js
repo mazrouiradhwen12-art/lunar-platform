@@ -17,20 +17,34 @@
     return "windows";
   }
   function storedPlatform() {
-    const value = localStorage.getItem("lunar.platform");
-    return value === "windows" || value === "linux" ? value : detectPlatform();
+    try {
+      const value = localStorage.getItem("lunar.platform");
+      return value === "windows" || value === "linux" ? value : detectPlatform();
+    } catch { return detectPlatform(); }
   }
   let globalPlatform = storedPlatform();
   function readMap(key) {
-    try { const value = JSON.parse(localStorage.getItem(key) || "{}"); return value && typeof value === "object" ? value : {}; }
-    catch { return {}; }
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || "{}");
+      if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+      return Object.fromEntries(Object.entries(value).filter(([id, platform]) =>
+        typeof id === "string" && (platform === "windows" || platform === "linux")));
+    } catch { return {}; }
+  }
+  function readFavorites() {
+    try {
+      const value = JSON.parse(localStorage.getItem("lunar.favorites") || "[]");
+      return new Set(Array.isArray(value) ? value.filter(x => typeof x === "string").slice(0, 1000) : []);
+    } catch { return new Set(); }
   }
   let appPlatforms = readMap("lunar.app-platforms");
-  let favorites = new Set(JSON.parse(localStorage.getItem("lunar.favorites") || "[]"));
+  let favorites = readFavorites();
   function saveLocal() {
-    localStorage.setItem("lunar.platform", globalPlatform);
-    localStorage.setItem("lunar.app-platforms", JSON.stringify(appPlatforms));
-    localStorage.setItem("lunar.favorites", JSON.stringify([...favorites]));
+    try {
+      localStorage.setItem("lunar.platform", globalPlatform);
+      localStorage.setItem("lunar.app-platforms", JSON.stringify(appPlatforms));
+      localStorage.setItem("lunar.favorites", JSON.stringify([...favorites]));
+    } catch { toast("Il browser non consente di salvare le preferenze locali."); }
   }
   function toast(message) {
     const el = $("#toast");
