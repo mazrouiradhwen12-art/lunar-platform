@@ -1,5 +1,5 @@
 #define AppName "Lunar"
-#define AppVersion "1.2.0"
+#define AppVersion "2.0.0"
 #define AppPublisher "Lunar"
 #define AppExeName "Lunar.exe"
 
@@ -21,7 +21,9 @@ ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 CloseApplications=yes
+RestartApplications=no
 Uninstallable=yes
+SetupLogging=yes
 
 [Languages]
 Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
@@ -31,23 +33,15 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescription: "Collegamenti aggiuntivi:"; Flags: unchecked
 
 [InstallDelete]
-; Remove legacy .NET/WPF files left by version 1.1.0 when upgrading to the native launcher.
-Type: files; Name: "{app}\*.dll"
-Type: files; Name: "{app}\*.deps.json"
-Type: files; Name: "{app}\*.runtimeconfig.json"
-Type: files; Name: "{app}\*.pdb"
+; The program directory contains only Lunar binaries. User preferences remain outside it.
+Type: filesandordirs; Name: "{app}\*"
 
 [Files]
-Source: "..\publish\win-x64\Lunar.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\artifacts\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{userprograms}\Lunar"; Filename: "{app}\{#AppExeName}"
 Name: "{userdesktop}\Lunar"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
-
-[Registry]
-Root: HKCU; Subkey: "Software\Classes\lunar"; ValueType: string; ValueName: ""; ValueData: "URL:Lunar Protocol"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\lunar"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\lunar\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Avvia Lunar"; Flags: postinstall nowait skipifsilent
