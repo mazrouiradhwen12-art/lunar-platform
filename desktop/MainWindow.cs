@@ -586,7 +586,7 @@ public sealed class MainWindow : Window
             var result = await _installer.InstallAsync(downloaded, platform);
             record.Status = result;
             record.UpdatedAt = DateTime.UtcNow;
-            if (result == "Installazione RPM completata." || result == "Installazione Windows completata." || result == "Installazione tramite Wine completata. Verifica l'avvio del programma.")
+            if (result == "Installazione RPM completata." || result == "Installazione Windows completata.")
                 _state.InstalledVersions[app.Id] = app.Version;
             SaveLocalState();
             _status.Text = "Operazione completata.";
