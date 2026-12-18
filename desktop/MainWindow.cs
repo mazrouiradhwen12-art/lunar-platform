@@ -167,6 +167,11 @@ public sealed class MainWindow : Window
             }
         };
         _pageBody.Children.Add(welcome);
+        var updateCount = _catalog.Count(app =>
+            _state.InstalledVersions.TryGetValue(app.Id, out var installed)
+            && !string.Equals(installed, app.Version, StringComparison.OrdinalIgnoreCase));
+        if (_state.UpdateMode == "auto" && updateCount > 0)
+            _pageBody.Children.Add(Body(updateCount + " aggiornamenti disponibili. Apri la sezione Aggiornamenti: Lunar chiederà conferma prima di installarli."));
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         row.Children.Add(StatCard("Applicazioni", _catalog.Count.ToString()));
         row.Children.Add(StatCard("Preferiti", _state.Favorites.Count.ToString()));
@@ -514,7 +519,9 @@ public sealed class MainWindow : Window
             var pkg = GetPackage(app, key);
             info.Text = pkg is null
                 ? "Questa applicazione non ha un pacchetto pubblicato per il sistema selezionato. Nessun download verrà proposto."
-                : "Pacchetto presente: " + (pkg.FileName ?? "file") + ". Sarà verificato tramite SHA-256 prima dell'avvio.";
+                : !ValidPackage(pkg)
+                    ? "Il pacchetto è elencato ma non ha nome file o SHA-256 valido. Lunar non lo installerà."
+                    : "Pacchetto verificato nel catalogo: " + pkg.FileName + ". Il checksum verrà ricontrollato dopo il download.";
         }
         choices.SelectionChanged += (_, _) => UpdateInfo();
         UpdateInfo();
@@ -735,6 +742,25 @@ public sealed class MainWindow : Window
 
     private string PreferredPlatformName() => GetAppPreference(new LunarApp { Id = "__global__" }) == "windows" ? "Windows" : "Fedora / Nobara";
     private static string DetectHostPlatform() => OperatingSystem.IsWindows() ? "windows" : "linux";
+
+    private static bool IsFedoraOrNobara()
+    {
+        if (!OperatingSystem.IsLinux()) return false;
+        try
+        {
+            var values = File.ReadLines("/etc/os-release")
+                .Where(line => line.Contains('='))
+                .Select(line => line.Split('=', 2))
+                .ToDictionary(parts => parts[0], parts => parts[1].Trim().Trim('"'), StringComparer.OrdinalIgnoreCase);
+            var id = values.TryGetValue("ID", out var value) ? value : "";
+            var like = values.TryGetValue("ID_LIKE", out var idLike) ? idLike : "";
+            return id.Equals("fedora", StringComparison.OrdinalIgnoreCase)
+                || id.Equals("nobara", StringComparison.OrdinalIgnoreCase)
+                || like.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(x =>
+                    x.Equals("fedora", StringComparison.OrdinalIgnoreCase));
+        }
+        catch { return false; }
+    }
     private static string HostName()
     {
         if (OperatingSystem.IsWindows()) return "Windows " + Environment.OSVersion.Version.Major;
