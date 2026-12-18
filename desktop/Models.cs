@@ -68,7 +68,12 @@ public sealed class AppGuides
     [JsonPropertyName("wine")] public TextGuide Wine { get; set; } = new();
     [JsonPropertyName("linuxGui")] public TextGuide LinuxGui { get; set; } = new();
     [JsonPropertyName("terminal")] public TerminalGuide Terminal { get; set; } = new();
-    [JsonPropertyName("troubleshooting")] public List<object> Troubleshooting { get; set; } = [];
+    [JsonPropertyName("troubleshooting")] public List<TroubleshootingEntry> Troubleshooting { get; set; } = [];
+}
+public sealed class TroubleshootingEntry
+{
+    [JsonPropertyName("problem")] public string Problem { get; set; } = "";
+    [JsonPropertyName("solution")] public string Solution { get; set; } = "";
 }
 public sealed class TextGuide { [JsonPropertyName("instructions")] public string Instructions { get; set; } = ""; }
 public sealed class TerminalGuide { [JsonPropertyName("commands")] public List<string> Commands { get; set; } = []; }
