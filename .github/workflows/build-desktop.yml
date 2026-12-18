@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: lunar-v2-checks-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -60,6 +60,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Check NuGet dependencies for known vulnerabilities
+        run: dotnet list desktop/Lunar.Desktop.csproj package --vulnerable --include-transitive
       - name: Publish self-contained Windows desktop
         run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r win-x64 --self-contained true -o artifacts/win-x64
       - name: Check executable
@@ -112,6 +114,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Check NuGet dependencies for known vulnerabilities
+        run: dotnet list desktop/Lunar.Desktop.csproj package --vulnerable --include-transitive
       - name: Publish self-contained Linux desktop
         run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r linux-x64 --self-contained true -o artifacts/linux-x64
       - name: Check executable
