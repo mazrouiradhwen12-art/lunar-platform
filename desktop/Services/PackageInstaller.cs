@@ -84,10 +84,10 @@ public sealed class PackageInstaller
         {
             if (selectedPlatform == "windows")
             {
-                using var launchedProcess = Process.Start(new ProcessStartInfo { FileName = downloadedFile, UseShellExecute = true })
+                using var windowsInstallerProcess = Process.Start(new ProcessStartInfo { FileName = downloadedFile, UseShellExecute = true })
                     ?? throw new InvalidOperationException("Non è stato possibile avviare il setup Windows.");
-                await launchedProcess.WaitForExitAsync(cancellationToken);
-                return launchedProcess.ExitCode == 0
+                await windowsInstallerProcess.WaitForExitAsync(cancellationToken);
+                return windowsInstallerProcess.ExitCode == 0
                     ? "Installazione Windows completata."
                     : "Il setup Windows è terminato con codice " + process.ExitCode + ".";
             }
@@ -101,14 +101,14 @@ public sealed class PackageInstaller
                 var wine = FindExecutable("wine");
                 if (wine is null)
                     return "Wine non risulta installato. Il file EXE è stato scaricato e verificato nella cartella Download/Lunar; consulta la guida Wine sul sito.";
-                using var launchedProcess = Process.Start(new ProcessStartInfo
+                using var wineInstallerProcess = Process.Start(new ProcessStartInfo
                 {
                     FileName = wine,
                     UseShellExecute = false,
                     ArgumentList = { downloadedFile }
                 }) ?? throw new InvalidOperationException("Non è stato possibile avviare Wine.");
-                await launchedProcess.WaitForExitAsync(cancellationToken);
-                return launchedProcess.ExitCode == 0
+                await wineInstallerProcess.WaitForExitAsync(cancellationToken);
+                return wineInstallerProcess.ExitCode == 0
                     ? "Installazione tramite Wine completata. Verifica l'avvio del programma."
                     : "Wine ha terminato con codice " + process.ExitCode + ". Consulta la guida di compatibilità.";
             }
@@ -122,10 +122,10 @@ public sealed class PackageInstaller
             install.ArgumentList.Add("install");
             install.ArgumentList.Add("--assumeyes");
             install.ArgumentList.Add(downloadedFile);
-            using var launchedProcess = Process.Start(install)
+            using var wineInstallerProcess = Process.Start(install)
                 ?? throw new InvalidOperationException("Non è stato possibile avviare il gestore pacchetti.");
-            await launchedProcess.WaitForExitAsync(cancellationToken);
-            return launchedProcess.ExitCode == 0
+            await wineInstallerProcess.WaitForExitAsync(cancellationToken);
+            return wineInstallerProcess.ExitCode == 0
                 ? "Installazione RPM completata."
                 : "Il gestore pacchetti ha terminato con codice " + process.ExitCode + ". Controlla la richiesta di autorizzazione e i dettagli del pacchetto.";
         }
