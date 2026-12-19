@@ -5,7 +5,7 @@ namespace Lunar.Desktop.Services;
 
 public sealed class PackageInstaller
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5) };
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(5) };
     private const long MaximumPackageBytes = 1_500_000_000;
 
     public static bool IsWorkerPackageUrl(string value, string routePlatform, string sha256)

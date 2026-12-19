@@ -7,7 +7,7 @@ namespace Lunar.Desktop.Services;
 public sealed class LunarSelfUpdater
 {
     private static readonly Uri MetadataUri = WorkerApiConfiguration.Endpoint("api/downloads/lunar");
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true

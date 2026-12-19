@@ -19,7 +19,7 @@ public static class WorkerApiConfiguration
     {
         var value = string.IsNullOrWhiteSpace(configuredValue) ? ProductionBaseUrl : configuredValue.Trim();
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || !IsAllowedBaseUri(uri))
-            throw new InvalidOperationException("LUNAR_API_BASE deve essere un URL HTTPS su un host *.workers.dev o sul dominio ufficiale Lunar.");
+            throw new InvalidOperationException("LUNAR_API_BASE deve essere un URL HTTPS su un host *.workers.dev o sul Worker ufficiale Lunar configurato.");
         return new Uri(uri.GetLeftPart(UriPartial.Authority) + "/", UriKind.Absolute);
     }
 

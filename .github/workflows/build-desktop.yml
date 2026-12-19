@@ -136,6 +136,9 @@ jobs:
           }
           assert.ok(installer.includes("WorkerApiConfiguration.IsConfiguredWorkerUri"), "Package downloads must use the configured Worker host");
           assert.ok(main.includes("WorkerApiConfiguration.IsMediaUrl"), "Images must be fetched only through the configured Worker media route");
+          for (const [path, source] of [["desktop/MainWindow.cs", main], ["desktop/Services/PackageInstaller.cs", installer], ["desktop/Services/LunarSelfUpdater.cs", updater]]) {
+            assert.ok(source.includes("AllowAutoRedirect = false"), "HTTP redirects must be disabled to prevent direct external requests: " + path);
+          }
           assert.ok(installer.includes('segments[1] == "lunar"'), "PackageInstaller must accept the fixed Worker Lunar route");
           assert.ok(main.includes("CheckLunarSelfUpdateAsync(showNotification: true)"), "Automatic update checks must include Lunar itself");
           assert.ok(main.includes("DownloadAndVerifyAsync(update.Package, progress)"), "Self-update must use the shared SHA-256 verified downloader");

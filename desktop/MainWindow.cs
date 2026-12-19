@@ -16,7 +16,7 @@ namespace Lunar.Desktop;
 public sealed class MainWindow : Window
 {
     private static readonly string CatalogUrl = WorkerApiConfiguration.Endpoint("api/catalog").ToString();
-    private static readonly HttpClient CatalogHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient CatalogHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = true };
     private readonly PackageInstaller _installer = new();
     private readonly LunarSelfUpdater _selfUpdater = new();
