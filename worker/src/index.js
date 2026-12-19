@@ -411,7 +411,7 @@ async function uploadPackage(request, env) {
   const platform = safeText(request.headers.get("X-Lunar-Platform"), 10);
   const fileName = safeText(request.headers.get("X-Lunar-File-Name"), 180);
   const expectedSha = safeText(request.headers.get("X-Lunar-SHA256"), 64).toLowerCase();
-  const size = Number(request.headers.get("Content-Length") || 0);
+  const size = Number(request.headers.get("X-Lunar-File-Size") || request.headers.get("Content-Length") || 0);
   const isExe = platform === "windows" && /\.exe$/i.test(fileName);
   const isRpm = platform === "rpm" && /\.rpm$/i.test(fileName);
   if (!/^[a-z0-9-]{1,90}$/.test(appId) || (!isExe && !isRpm)
@@ -520,6 +520,12 @@ async function uploadPackage(request, env) {
   }
 
   const assetSize = Number(asset.size || size);
+  if (!Number.isSafeInteger(assetSize) || assetSize !== size) {
+    let removed = false;
+    try { removed = await cleanup(); } catch {}
+    if (!removed) { try { await recordReconciliation("Dimensione file browser/GitHub non corrispondente; eliminazione GitHub non riuscita."); } catch {} }
+    return json({ error: removed ? "Dimensione del file non corrispondente: asset eliminato da GitHub." : "Dimensione non corrispondente e asset non eliminato; richiede riconciliazione.", reconciliation: !removed }, 422);
+  }
   const fileId = crypto.randomUUID();
   try {
     await env.DB.prepare("INSERT INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status) VALUES (?, ?, ?, ?, ?, ?, 'package', ?, ?, ?, ?, 'active')")
