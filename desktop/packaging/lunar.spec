@@ -46,11 +46,11 @@ rm -f \
 # The linux-x64 publish is the only payload packaged here. Remove Windows-only
 # Avalonia/System.Windows assemblies if present; keep Microsoft.Win32.Primitives,
 # which is a cross-platform .NET base-library assembly.
-find %{buildroot}/opt/lunar -type f \\( \
+find %{buildroot}/opt/lunar -type f \( \
   -name 'Avalonia.Win32*.dll' -o \
   -name 'System.Windows.*.dll' -o \
   -name 'Microsoft.Win32.*.dll' ! -name 'Microsoft.Win32.Primitives.dll' \
-\\) -delete
+\) -delete
 
 chmod 0755 %{buildroot}/opt/lunar/Lunar
 mkdir -p %{buildroot}/usr/bin
