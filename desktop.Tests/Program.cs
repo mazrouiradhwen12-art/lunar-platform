@@ -168,7 +168,12 @@ sealed class DelegateHttpHandler(
     Func<HttpRequestMessage, CancellationToken, Task<System.Net.Http.HttpResponseMessage>> send
 ) : HttpMessageHandler
 {
-    protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+    protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
-        CancellationToken cancellationToken) => send(request, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        var response = await send(request, cancellationToken);
+        response.RequestMessage ??= request;
+        return response;
+    }
 }

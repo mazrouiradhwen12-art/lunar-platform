@@ -10,6 +10,7 @@ using System.Reflection;
 using System.Diagnostics;
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text.Json;
 
 namespace Lunar.Desktop;
@@ -990,6 +991,7 @@ public sealed class MainWindow : Window
         await ShowMessageAsync("Sistema non supportato", "La rimozione guidata è disponibile per Windows e Fedora/Nobara.");
     }
 
+    [SupportedOSPlatform("windows")]
     private static IReadOnlyList<string> FindRegisteredLunarUninstallers()
     {
         const string appKeyName = "{B1A34D19-7A80-4D7B-8B68-5A1D4B89C1F2}_is1";
