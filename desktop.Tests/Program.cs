@@ -97,6 +97,7 @@ try
         Check(rangeSeen, "Lunar must request the remaining bytes from the saved partial download.");
         Check((await File.ReadAllBytesAsync(downloaded)).SequenceEqual(resumeBytes), "Resumed download must reconstruct the exact verified package.");
         Check(!File.Exists(partialPath) && !File.Exists(partialPath + ".sha256"), "Completed resume must clean up temporary files.");
+        File.Delete(downloaded); // Isolate the next scenario so it resumes the canonical filename.
     }
 
     await File.WriteAllBytesAsync(partialPath, resumeBytes[..5]);
