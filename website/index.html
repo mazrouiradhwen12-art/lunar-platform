@@ -217,8 +217,8 @@ wine --version</code></pre><p class="guide-links"><a href="https://packages.fedo
                 <summary><span class="accordion-number">05</span><span class="accordion-title"><b>Pacchetti e download</b><small>Collega gli installer Windows e Linux, con checksum</small></span><span class="accordion-chevron">⌄</span></summary>
                 <div class="accordion-content">
                   <div class="form-grid">
-                    <fieldset><legend>Windows · EXE</legend><label>URL installer HTTPS<input name="windowsUrl" type="url" placeholder="https://…"></label><label>Nome file<input name="windowsFile" placeholder="programma-setup.exe"></label><label>Dimensione<input name="windowsSize" placeholder="Es. 25 MB"></label><label>SHA-256<input name="windowsSha" maxlength="64" placeholder="64 caratteri esadecimali"></label><label>Release GitHub<input name="windowsRelease" type="url" placeholder="https://github.com/…"></label></fieldset>
-                    <fieldset><legend>Linux · RPM</legend><label>URL pacchetto HTTPS<input name="rpmUrl" type="url" placeholder="https://…"></label><label>Nome file<input name="rpmFile" placeholder="programma.rpm"></label><label>Dimensione<input name="rpmSize" placeholder="Es. 25 MB"></label><label>SHA-256<input name="rpmSha" maxlength="64" placeholder="64 caratteri esadecimali"></label><label>Release GitHub<input name="rpmRelease" type="url" placeholder="https://github.com/…"></label></fieldset>
+                    <fieldset><legend>Windows · EXE</legend><label>Carica installer EXE dal PC<input type="file" accept=".exe,application/vnd.microsoft.portable-executable" data-package-upload="windows"></label><p class="form-message" id="windowsUploadMessage" role="status" aria-live="polite">Salva prima l'app come bozza. Il caricamento aggiorna automaticamente i dati del pacchetto.</p><label>URL installer HTTPS<input name="windowsUrl" type="url" readonly placeholder="Compilato dopo il caricamento"></label><label>Nome file<input name="windowsFile" readonly placeholder="Compilato automaticamente"></label><label>Dimensione in byte<input name="windowsSize" readonly placeholder="Compilata automaticamente"></label><label>SHA-256<input name="windowsSha" maxlength="64" readonly placeholder="Calcolato e verificato"></label><label>Release GitHub<input name="windowsRelease" type="url" readonly placeholder="Release dedicata all'app"></label></fieldset>
+                    <fieldset><legend>Linux · RPM</legend><label>Carica pacchetto RPM dal PC<input type="file" accept=".rpm,application/x-rpm" data-package-upload="rpm"></label><p class="form-message" id="rpmUploadMessage" role="status" aria-live="polite">Salva prima l'app come bozza. Il caricamento aggiorna automaticamente i dati del pacchetto.</p><label>URL pacchetto HTTPS<input name="rpmUrl" type="url" readonly placeholder="Compilato dopo il caricamento"></label><label>Nome file<input name="rpmFile" readonly placeholder="Compilato automaticamente"></label><label>Dimensione in byte<input name="rpmSize" readonly placeholder="Compilata automaticamente"></label><label>SHA-256<input name="rpmSha" maxlength="64" readonly placeholder="Calcolato e verificato"></label><label>Release GitHub<input name="rpmRelease" type="url" readonly placeholder="Release dedicata all'app"></label></fieldset>
                   </div>
                   <p class="editor-help">Per pubblicare l'app serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma contrassegnata come disponibile.</p>
                 </div>
@@ -253,16 +253,10 @@ wine --version</code></pre><p class="guide-links"><a href="https://packages.fedo
           </section>
           <section class="admin-panel" id="adminReleases">
              <div class="admin-panel-head"><div><h2>Release GitHub</h2><p>Carica EXE/RPM nelle release e associa i pacchetti al catalogo Lunar.</p></div><button class="button button-outline" id="loadReleases">Aggiorna elenco</button></div>
-             <form id="releaseUploadForm" class="editor-section">
-               <h3>Carica un pacchetto in una release esistente</h3>
-               <p class="body-copy">Il file viene inviato dal Worker a GitHub. Il token di scrittura non viene mai esposto nel browser. Limite per file: 75 MB.</p>
-               <div class="form-grid">
-                 <label>Tag release GitHub *<input name="tag" required maxlength="90" placeholder="es. v2.0.0"></label>
-                 <label>Pacchetto EXE o RPM *<input name="file" type="file" accept=".exe,.rpm" required></label>
-               </div>
-               <div class="editor-actions"><button class="button button-green" type="submit">Carica su GitHub</button></div>
-               <p class="form-message" id="uploadMessage" role="status" aria-live="polite"></p>
-             </form>
+             <section class="editor-section file-dashboard">
+               <div class="admin-panel-head"><div><h3>Archivio pacchetti e immagini</h3><p>File su GitHub, stato D1, download e asset da riconciliare.</p></div><button class="button button-outline" id="loadFiles" type="button">Aggiorna archivio</button></div>
+               <div id="fileDashboardList" class="release-list" aria-live="polite">Caricamento archivio…</div>
+             </section>
              <div id="releaseList" class="release-list"></div>
            </section>
         </div>
