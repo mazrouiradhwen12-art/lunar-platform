@@ -122,7 +122,7 @@ jobs:
           const installer = fs.readFileSync("desktop/Services/PackageInstaller.cs", "utf8");
           const main = fs.readFileSync("desktop/MainWindow.cs", "utf8");
           assert.ok(updater.includes("/api/downloads/lunar"), "Self-update metadata must come from the Worker");
-          assert.ok(!/api\\.github\\.com|github\\.com\\/.*releases/i.test(updater), "The Avalonia client must not call GitHub directly");
+          assert.ok(!/api\.github\.com|github\.com\/.*releases/i.test(updater), "The Avalonia client must not call GitHub directly");
           assert.ok(installer.includes('segments[1] == "lunar"'), "PackageInstaller must accept the fixed Worker Lunar route");
           assert.ok(main.includes("CheckLunarSelfUpdateAsync(showNotification: true)"), "Automatic update checks must include Lunar itself");
           assert.ok(main.includes("DownloadAndVerifyAsync(update.Package, progress)"), "Self-update must use the shared SHA-256 verified downloader");

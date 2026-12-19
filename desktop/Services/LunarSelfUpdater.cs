@@ -34,7 +34,7 @@ public sealed class LunarSelfUpdater
             ?? throw new InvalidDataException("Il Worker ha restituito metadati release vuoti.");
 
         var releaseTag = metadata.Version.Trim();
-        if (releaseTag.StartsWith('v', StringComparison.OrdinalIgnoreCase))
+        if (releaseTag.StartsWith("v", StringComparison.OrdinalIgnoreCase))
             releaseTag = releaseTag[1..];
         if (!Version.TryParse(releaseTag, out var remoteVersion))
             throw new InvalidDataException("La versione della release Lunar non è un SemVer valido.");
