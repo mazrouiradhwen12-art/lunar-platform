@@ -527,6 +527,7 @@ test("published catalog rejects Windows availability without an EXE even when an
   const manifest = {
     id: "windows-without-exe",
     name: "Windows Without EXE",
+    shortDescription: "Windows package validation test.",
     version: "1.0.0",
     category: "Utility",
     description: "Test manifest",
