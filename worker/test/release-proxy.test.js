@@ -49,7 +49,7 @@ function withFetch(handler) {
   return () => { globalThis.fetch = previous; };
 }
 
-const env = { GITHUB_READ_TOKEN: "test-only-read-token" };
+const env = { GITHUB_READ_TOKEN: "test-only-read-token", APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps" };
 
 test("public GitHub release metadata is readable without a GitHub secret", async () => {
   const restoreFetch = withFetch(async (input, init = {}) => {
