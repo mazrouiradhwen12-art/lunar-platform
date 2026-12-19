@@ -169,8 +169,21 @@ jobs:
           assert.ok(workflow.includes('resolve_lunar_version tag v9.8.7'), "Linux version parser self-test is missing");
           console.log("Windows EXE, Inno Setup and Fedora RPM share the same resolved version");
           NODE
-      - name: Validate Wrangler JSON
-        run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
+      - name: Validate Wrangler production and staging configs
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const production = JSON.parse(fs.readFileSync("worker/wrangler.jsonc", "utf8"));
+          const staging = JSON.parse(fs.readFileSync("worker/wrangler.staging.jsonc", "utf8"));
+          assert.equal(staging.name, "lunar-staging");
+          assert.equal(staging.d1_databases[0].database_name, "lunar-staging-db");
+          assert.notEqual(staging.d1_databases[0].database_id, production.d1_databases[0].database_id);
+          assert.equal(staging.vars.LUNAR_ENV, "staging");
+          assert.ok(!("GITHUB_TOKEN" in staging.vars), "A write token must not be stored in staging vars");
+          console.log("Production and isolated staging Wrangler configs are valid");
+          NODE
+
       - name: Bundle Cloudflare Worker in dry-run mode
         working-directory: worker
         run: npx --yes wrangler@4.158.0 deploy --dry-run --outdir ../artifacts/worker
