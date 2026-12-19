@@ -692,7 +692,7 @@ async function handleApi(request, env) {
     const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
     const headers = { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Admin" };
-    if (env.GITHUB_TOKEN) headers.Authorization = "Bearer " + env.GITHUB_TOKEN;
+    if (env.GITHUB_READ_TOKEN) headers.Authorization = "Bearer " + env.GITHUB_READ_TOKEN;
     const response = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=30", { headers });
     if (!response.ok) return json({ error: "GitHub API non disponibile.", status: response.status }, 502);
     const releases = await response.json();

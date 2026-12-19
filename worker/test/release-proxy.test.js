@@ -68,6 +68,21 @@ test("public GitHub release metadata is readable without a GitHub secret", async
     restoreFetch();
   }
 });
+test("release proxy never falls back to the legacy write token", async () => {
+  const restoreFetch = withFetch(async (input, init = {}) => {
+    assert.equal(new Headers(init.headers).get("Authorization"), null);
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/releases/latest")) return Response.json(latestRelease());
+    throw new Error("Unexpected request: " + url.href);
+  });
+  try {
+    const response = await lunarMetadata(new Request("https://lunar.example/api/downloads/lunar"), {
+      GITHUB_TOKEN: "legacy-write-token"
+    });
+    assert.equal(response.status, 200);
+  } finally { restoreFetch(); }
+});
+
 test("release proxy rejects redirect targets outside the fixed host allowlist", async () => {
   const calls = [];
   const restoreFetch = withFetch(async (input) => {

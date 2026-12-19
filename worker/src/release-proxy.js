@@ -15,7 +15,7 @@ function githubHeaders(env, accept = "application/vnd.github+json") {
     "User-Agent": "Lunar-Worker",
     "X-GitHub-Api-Version": "2022-11-28"
   });
-  const token = env.GITHUB_READ_TOKEN || env.GITHUB_TOKEN;
+  const token = env.GITHUB_READ_TOKEN;
   // The Lunar repository is public; unauthenticated reads work without storing a read token.
   // A server-side token may be supplied for a higher GitHub API rate limit.
   if (token) headers.set("Authorization", "Bearer " + token);
