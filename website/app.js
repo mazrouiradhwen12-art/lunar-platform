@@ -733,7 +733,8 @@
         (release.assets || []).forEach(asset => {
           const btn = document.createElement("button"); btn.type = "button"; btn.textContent = asset.name + " · " + formatBytes(asset.size);
           btn.addEventListener("click", () => {
-            resetEditor();
+            // Keep the editor contents so Windows and RPM assets can be selected in sequence.
+            switchAdminTab("editor");
             const form = $("#appEditor");
             setField(form, "version", release.tag.replace(/^v/i, ""));
             setField(form, "changelog", "Release GitHub: " + release.url);
