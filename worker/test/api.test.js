@@ -501,7 +501,7 @@ test("admin image upload stores a raster asset in an existing GitHub release", a
       assert.equal(init.method, "POST");
       assert.equal(new Headers(init.headers).get("Authorization"), "Bearer github-write-token-for-test");
       assert.equal(new Headers(init.headers).get("Content-Type"), "image/png");
-      assert.ok(init.body instanceof ArrayBuffer);
+      assert.ok(init.body instanceof ReadableStream, "Image upload must stream the File body instead of buffering it.");
       return Response.json({
         name: "icon.png",
         size: 3,
