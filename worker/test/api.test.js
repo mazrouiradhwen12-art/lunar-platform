@@ -335,6 +335,7 @@ test("admin package upload obtains SHA-256 only from the GitHub release asset di
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
   const calls = [];
+  let releaseReads = 0;
   const release = {
     tag_name: "v2.0.0",
     html_url: "https://github.com/example/lunar/releases/tag/v2.0.0",
@@ -344,7 +345,12 @@ test("admin package upload obtains SHA-256 only from the GitHub release asset di
     const url = String(input);
     calls.push(url);
     if (url.endsWith("/releases/tags/v2.0.0") && !init.method) {
-      return Response.json({ ...release, assets: [] });
+      releaseReads++;
+      if (releaseReads === 1) return Response.json({ ...release, assets: [] });
+      return Response.json({
+        ...release,
+        assets: [{ id: 777, name: "digest-from-release.rpm", size: 12, digest: "sha256:" + "c".repeat(64) }]
+      });
     }
     if (url.startsWith("https://uploads.github.com/")) {
       return Response.json({
@@ -354,17 +360,6 @@ test("admin package upload obtains SHA-256 only from the GitHub release asset di
         digest: null,
         browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/digest-from-release.rpm",
         content_type: "application/x-rpm"
-      });
-    }
-    if (url.endsWith("/releases/tags/v2.0.0")) {
-      return Response.json({
-        ...release,
-        assets: [{
-          id: 777,
-          name: "digest-from-release.rpm",
-          size: 12,
-          digest: "sha256:" + "c".repeat(64)
-        }]
       });
     }
     throw new Error("Unexpected GitHub URL: " + url);
