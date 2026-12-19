@@ -78,3 +78,56 @@
 .detail-modal[data-palette="amber"]{--card-accent:#aa761e}
 @media(max-width:700px){.media-grid{grid-template-columns:1fr}.upload-toolbar{grid-template-columns:1fr}.existing-asset-row{align-items:flex-start;flex-direction:column}.existing-asset-row label{width:100%}.editor-intro{align-items:flex-start;flex-direction:column}.editor-accordion>summary{padding:14px}.accordion-content{padding:4px 13px 16px}.editor-actions-sticky{position:static}}
 @media(prefers-reduced-motion:reduce){.accordion-chevron{transition:none}}
+
+/* Lunar Admin: leggibilità, spaziatura e superfici pulite */
+.admin-container{max-width:1240px;padding-top:42px;padding-bottom:88px}
+.admin-heading{margin-bottom:26px}
+.admin-heading h1{font-size:clamp(30px,4vw,42px);letter-spacing:-.04em;margin:0 0 8px}
+.admin-heading p:not(.eyebrow){font-size:14px;line-height:1.6}
+.admin-tabs{gap:10px;margin:28px 0 24px;overflow-x:auto}
+.admin-tab{padding:14px 18px;font-size:13px;white-space:nowrap}
+.admin-panel-head{padding:22px 24px;background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:18px}
+.admin-panel-head h2{font-size:21px;letter-spacing:-.025em}
+.app-editor{display:grid;gap:18px}
+.editor-intro{padding:24px 26px;background:linear-gradient(135deg,#fff,#f6faf7);border:1px solid #e3ebe5;border-radius:14px;margin-bottom:2px}
+.editor-intro h2{font-size:26px;letter-spacing:-.035em;margin:0 0 8px}
+.editor-intro p:not(.eyebrow){font-size:13px;line-height:1.65;color:#68746e;margin:0}
+.editor-accordion{border-radius:13px;margin:0;box-shadow:0 2px 8px #1e302408}
+.editor-accordion[open]{border-color:#b9d1c1;box-shadow:0 8px 26px #1e30240d}
+.editor-accordion>summary{min-height:76px;padding:18px 22px;gap:16px}
+.accordion-number{width:38px;height:38px;font-size:12px}
+.accordion-title b{font-size:14px}
+.accordion-title small{font-size:11px;line-height:1.55}
+.accordion-content{padding:22px 24px 26px}
+.editor-accordion label{font-size:12px;line-height:1.55;margin:0 0 17px}
+.editor-accordion input:not([type=file]),.editor-accordion select,.editor-accordion textarea{min-height:45px;border-radius:8px;padding:11px 13px;font-size:13px;margin-top:8px}
+.editor-accordion textarea{min-height:88px;line-height:1.6}
+.form-grid{gap:18px 22px;align-items:start}
+.compat-grid{gap:16px}
+.compat-grid fieldset,.form-grid fieldset{padding:18px;border-radius:10px}
+.editor-help{font-size:12px;line-height:1.75;margin:14px 0 20px}
+.upload-toolbar{padding:18px;border-radius:10px;gap:18px}
+.media-grid{gap:18px;margin:20px 0 24px}
+.media-card{padding:18px;border-radius:12px;background:#fff;box-shadow:0 2px 10px #1e302406}
+.media-card-title{gap:5px;margin-bottom:14px}
+.media-card-title b{font-size:14px}
+.media-card-title small{font-size:11px}
+.file-picker{padding:13px 14px;border-radius:9px;font-size:11px!important;line-height:1.6}
+.media-preview{height:142px;border-radius:10px;margin-top:12px;font-size:11px}
+.icon-preview{width:112px;height:112px}
+.screenshot-previews{gap:12px;margin:14px 0 20px}
+.screenshot-previews img{width:148px;height:96px;border-radius:9px;object-fit:cover}
+.existing-asset-row{padding:16px;border-radius:10px;gap:18px}
+.existing-asset-row>span{font-size:11px;line-height:1.6}
+.palette-preview{border-radius:12px;margin-top:18px}
+.editor-actions-sticky{padding:16px 18px;border-radius:12px}
+.editor-actions-sticky .button{min-width:150px;min-height:48px}
+.login-card{padding:32px;border-radius:14px;box-shadow:0 12px 35px #26313d0a}
+.login-card label{font-size:12px}
+.login-card input{min-height:46px;border-radius:8px}
+.admin-app-item{padding:19px 21px;border-radius:11px}
+.admin-app-item b{font-size:14px}
+.admin-app-item small{font-size:11px;line-height:1.5}
+.form-message{font-size:12px;line-height:1.6}
+@media(max-width:900px){.media-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.compat-grid{grid-template-columns:1fr}}
+@media(max-width:700px){.admin-container{width:min(100% - 28px,1160px);padding-top:28px}.media-grid,.form-grid{grid-template-columns:1fr}.admin-panel-head{align-items:flex-start;flex-direction:column;padding:18px}.editor-accordion>summary{padding:15px}.accordion-content{padding:18px 15px 20px}.editor-actions-sticky{position:static}.screenshot-previews img{width:calc(50% - 6px);height:105px}}
