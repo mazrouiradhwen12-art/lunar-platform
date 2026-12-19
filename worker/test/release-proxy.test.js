@@ -1,0 +1,228 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { lunarMetadata, releaseDownload } from "../src/release-proxy.js";
+
+const digest = "a".repeat(64);
+const asset = {
+  id: 41,
+  name: "Lunar-Setup.exe",
+  size: 100,
+  digest: "sha256:" + digest,
+  content_type: "application/x-msdownload"
+};
+
+function latestRelease(overrides = {}) {
+  return {
+    tag_name: "v3.0.0",
+    published_at: "2026-12-19T10:00:00Z",
+    assets: [{ ...asset, ...overrides }]
+  };
+}
+
+function withCache() {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  const calls = { assetPuts: 0 };
+  const cache = {
+    async match() { return undefined; },
+    async put(request) {
+      if (String(request.url).includes("/__lunar_asset_cache__/")) calls.assetPuts++;
+    }
+  };
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    writable: true,
+    value: { default: cache }
+  });
+  return {
+    calls,
+    restore() {
+      if (descriptor) Object.defineProperty(globalThis, "caches", descriptor);
+      else delete globalThis.caches;
+    }
+  };
+}
+
+function withFetch(handler) {
+  const previous = globalThis.fetch;
+  globalThis.fetch = handler;
+  return () => { globalThis.fetch = previous; };
+}
+
+const env = { GITHUB_READ_TOKEN: "test-only-read-token" };
+
+test("release proxy rejects redirect targets outside the fixed host allowlist", async () => {
+  const calls = [];
+  const restoreFetch = withFetch(async (input) => {
+    const url = new URL(String(input));
+    calls.push(url.hostname);
+    if (url.pathname.endsWith("/releases/latest")) return Response.json(latestRelease());
+    if (url.pathname.endsWith("/releases/assets/41")) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://attacker.example/payload.exe" }
+      });
+    }
+    throw new Error("Unexpected request: " + url.href);
+  });
+  try {
+    const response = await releaseDownload(
+      new Request("https://lunar.example/download/lunar/windows?sha256=" + digest),
+      env,
+      { waitUntil() { throw new Error("A rejected redirect must not be cached."); } }
+    );
+    assert.equal(response.status, 502);
+    assert.ok(!calls.includes("attacker.example"), "The disallowed redirect host must never be fetched.");
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("release proxy forwards a valid Range through the GitHub redirect and streams a 206 response without caching it", async () => {
+  const cache = withCache();
+  const calls = [];
+  const restoreFetch = withFetch(async (input, init = {}) => {
+    const url = new URL(String(input));
+    const range = new Headers(init.headers).get("Range");
+    calls.push({ host: url.hostname, path: url.pathname, range });
+    if (url.pathname.endsWith("/releases/latest")) return Response.json(latestRelease());
+    if (url.pathname.endsWith("/releases/assets/41")) {
+      assert.equal(range, "bytes=0-9");
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://release-assets.githubusercontent.com/lunar-asset" }
+      });
+    }
+    if (url.hostname === "release-assets.githubusercontent.com") {
+      assert.equal(range, "bytes=0-9", "Range must be forwarded after the redirect.");
+      return new Response("0123456789", {
+        status: 206,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": "10",
+          "Content-Range": "bytes 0-9/100",
+          "Accept-Ranges": "bytes"
+        }
+      });
+    }
+    throw new Error("Unexpected request: " + url.href);
+  });
+  try {
+    const waitUntilCalls = [];
+    const response = await releaseDownload(
+      new Request("https://lunar.example/download/lunar/windows?sha256=" + digest, {
+        headers: { Range: "bytes=0-9" }
+      }),
+      env,
+      { waitUntil(promise) { waitUntilCalls.push(promise); } }
+    );
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get("Content-Range"), "bytes 0-9/100");
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(await response.text(), "0123456789");
+    assert.deepEqual(calls.map(call => call.range), ["bytes=0-9", "bytes=0-9"]);
+    assert.equal(cache.calls.assetPuts, 0);
+    assert.equal(waitUntilCalls.length, 0);
+  } finally {
+    restoreFetch();
+    cache.restore();
+  }
+});
+
+test("release proxy returns 416 for an invalid or unsatisfiable Range without requesting or caching the asset", async () => {
+  const cache = withCache();
+  let assetRequests = 0;
+  const restoreFetch = withFetch(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/releases/latest")) return Response.json(latestRelease());
+    if (url.pathname.endsWith("/releases/assets/41")) assetRequests++;
+    throw new Error("Unexpected request: " + url.href);
+  });
+  try {
+    const response = await releaseDownload(
+      new Request("https://lunar.example/download/lunar/windows?sha256=" + digest, {
+        headers: { Range: "bytes=90-10" }
+      }),
+      env,
+      { waitUntil() { throw new Error("An invalid range must not be cached."); } }
+    );
+    assert.equal(response.status, 416);
+    assert.equal(response.headers.get("Content-Range"), "bytes */100");
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(assetRequests, 0);
+    assert.equal(cache.calls.assetPuts, 0);
+  } finally {
+    restoreFetch();
+    cache.restore();
+  }
+});
+
+test("release proxy rejects arbitrary URL query parameters", async () => {
+  let fetchCalls = 0;
+  const restoreFetch = withFetch(async () => {
+    fetchCalls++;
+    throw new Error("GitHub must not be contacted for an arbitrary URL parameter.");
+  });
+  try {
+    const response = await releaseDownload(
+      new Request("https://lunar.example/download/lunar/windows?url=https%3A%2F%2Fattacker.example%2Fpayload.exe"),
+      env
+    );
+    assert.equal(response.status, 400);
+    assert.equal(fetchCalls, 0);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("release proxy does not cache a 206 response even when the caller did not send Range", async () => {
+  const cache = withCache();
+  const restoreFetch = withFetch(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/releases/latest")) return Response.json(latestRelease());
+    if (url.pathname.endsWith("/releases/assets/41")) {
+      return new Response("0123456789", {
+        status: 206,
+        headers: { "Content-Type": "application/octet-stream", "Content-Range": "bytes 0-9/100" }
+      });
+    }
+    throw new Error("Unexpected request: " + url.href);
+  });
+  try {
+    const response = await releaseDownload(
+      new Request("https://lunar.example/download/lunar/windows?sha256=" + digest),
+      env,
+      { waitUntil(promise) { promise.catch(() => {}); } }
+    );
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(cache.calls.assetPuts, 0);
+  } finally {
+    restoreFetch();
+    cache.restore();
+  }
+});
+
+test("release proxy accepts only the digest published on the GitHub release asset", async () => {
+  const restoreFetch = withFetch(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/releases/latest")) return Response.json(latestRelease({ digest: null }));
+    throw new Error("The proxy must not download or recalculate an asset digest.");
+  });
+  try {
+    const response = await releaseDownload(
+      new Request("https://lunar.example/download/lunar/windows"),
+      env
+    );
+    assert.equal(response.status, 503);
+    assert.match(await response.text(), /SHA-256 GitHub/);
+  } finally {
+    restoreFetch();
+  }
+});
+
+test("release proxy never buffers asset bodies with arrayBuffer or text", async () => {
+  const source = await readFile(new URL("../src/release-proxy.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /\.arrayBuffer\s*\(/);
+  assert.doesNotMatch(source, /\.text\s*\(/);
+});
