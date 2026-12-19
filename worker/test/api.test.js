@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
 class FakeD1 {
-  constructor({ fail = false, existingIds = [], catalogApps = [], appRows = [] } = {}) {
+  constructor({ fail = false, existingIds = [], catalogApps = [], appRows = [], fileRows = [] } = {}) {
     this.fail = fail;
     this.existingIds = new Set(existingIds);
     this.catalogApps = catalogApps;
     this.appRows = new Map(appRows.map(row => [row.id, row]));
+    this.fileRows = new Map(fileRows.map(row => [row.id, row]));
     this.executed = [];
   }
 
@@ -23,6 +24,8 @@ class FakeD1 {
         if (db.fail) throw new Error("D1 unavailable");
         if (sql.includes("SELECT COUNT(*) AS count FROM lunar_apps_v2")) return { count: 0 };
         if (sql.includes("SELECT window_start, attempts FROM lunar_admin_login_attempts")) return null;
+        if (sql.includes("SELECT * FROM lunar_files WHERE id = ?")) return db.fileRows.get(this.values[0]) || null;
+        if (sql.includes("SELECT status, manifest_json FROM lunar_apps_v2 WHERE id = ?")) return db.appRows.get(this.values[0]) || null;
         if (sql.includes("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ?")) return db.appRows.get(this.values[0]) || null;
         if (sql.includes("SELECT id FROM lunar_apps_v2 WHERE id = ?")) {
           const id = this.values[0];
@@ -32,6 +35,7 @@ class FakeD1 {
       },
       async all() {
         if (db.fail) throw new Error("D1 unavailable");
+        if (sql.includes("FROM lunar_files")) return { results: [...db.fileRows.values()] };
         if (sql.includes("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published'")) {
           return { results: db.catalogApps };
         }
@@ -472,6 +476,82 @@ test("raw image upload rejects SVG and invalid raster signatures", async () => {
     body: new Uint8Array(12)
   }), env);
   assert.equal(response.status, 400);
+});
+
+test("admin file dashboard returns D1 registry metadata", async () => {
+  const file = {
+    id: "file-1", github_repository: "mazrouiradhwen12-art/lunar-apps",
+    github_asset_id: 77, file_name: "demo.rpm", file_kind: "package",
+    platform: "rpm", size_bytes: 4096, status: "active", download_count: 12
+  };
+  const env = createEnv({ fileRows: [file] });
+  const cookie = await login(env);
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/files", {
+    headers: { Cookie: cookie }
+  }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.files[0].file_name, "demo.rpm");
+  assert.equal(data.files[0].download_count, 12);
+});
+
+test("file deletion is blocked while a package is linked to a published app", async () => {
+  const manifest = { packages: { windows: {}, rpm: { assetId: 77 } } };
+  const env = createEnv({
+    fileRows: [{ id: "file-1", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 77, app_id: "demo-app" }],
+    appRows: [{ id: "demo-app", status: "published", manifest_json: JSON.stringify(manifest) }]
+  });
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("Published package must not be deleted."); };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/file-1", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
+    }), env);
+    assert.equal(response.status, 409);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("orphaned file deletion removes GitHub asset and D1 registry row", async () => {
+  const env = createEnv({
+    fileRows: [{ id: "file-2", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 88, app_id: null }]
+  });
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let deletedUrl = "";
+  globalThis.fetch = async input => {
+    deletedUrl = String(input);
+    return new Response(null, { status: 204 });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/file-2", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
+    }), env);
+    assert.equal(response.status, 200);
+    assert.ok(deletedUrl.endsWith("/repos/mazrouiradhwen12-art/lunar-apps/releases/assets/88"));
+    assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("DELETE FROM lunar_files")));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("GitHub deletion network failures mark the file for reconciliation", async () => {
+  const env = createEnv({
+    fileRows: [{ id: "file-3", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 99, app_id: null }]
+  });
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("network unavailable"); };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/file-3", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
+    }), env);
+    assert.equal(response.status, 502);
+    assert.ok(env.DB.executed.some(entry => entry.sql.includes("status='reconciliation'")));
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("published catalog rejects Fedora/Nobara availability without an RPM even when Windows is packaged", async () => {
