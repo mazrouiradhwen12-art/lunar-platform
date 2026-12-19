@@ -1,3 +1,4 @@
+import { lunarMetadata, releaseDownload } from "./release-proxy.js";
 const encoder = new TextEncoder();
 const COOKIE = "lunar_admin";
 const SESSION_SECONDS = 8 * 60 * 60;
@@ -221,40 +222,7 @@ async function handleApi(request, env) {
     return json(JSON.parse(row.manifest_json));
   }
   if (path === "/api/downloads/lunar" && request.method === "GET") {
-    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
-    const tag = env.LUNAR_RELEASE_TAG || "v2.0.0";
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^v?[0-9A-Za-z._-]+$/.test(tag)) {
-      return json({ error: "Release di Lunar non configurata." }, 503);
-    }
-    const response = await fetch("https://api.github.com/repos/" + repo + "/releases/tags/" + encodeURIComponent(tag), {
-      headers: { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Website" }
-    });
-    if (response.status === 404) return json({ error: "La release di Lunar non è ancora pubblicata." }, 404);
-    if (!response.ok) return json({ error: "Release GitHub non disponibile." }, 502);
-    const release = await response.json();
-    const assets = release.assets || [];
-    const select = asset => {
-      if (!asset) return null;
-      const downloadUrl = String(asset.browser_download_url || "");
-      const digest = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
-      if (!downloadUrl.startsWith("https://") || !/^[a-f0-9]{64}$/.test(digest)) return null;
-      return {
-        name: asset.name,
-        url: downloadUrl,
-        size: asset.size,
-        sha256: digest,
-        version: release.tag_name
-      };
-    };
-    const windowsAsset = assets.find(asset => asset.name === "Lunar-Setup.exe");
-    const rpmAssets = assets.filter(asset => /\.rpm$/i.test(asset.name));
-    const rpmAsset = rpmAssets.find(asset => /x86_64\.rpm$/i.test(asset.name)) || rpmAssets[0] || null;
-    return json({
-      version: release.tag_name,
-      publishedAt: release.published_at,
-      windows: select(windowsAsset),
-      rpm: select(rpmAsset)
-    }, 200, { "cache-control": "public, max-age=300, stale-while-revalidate=900" });
+    return lunarMetadata(request, env);
   }
   if (path === "/api/admin/session" && request.method === "GET") {
     return json({ authenticated: await requireAdmin(request, env) });
@@ -540,11 +508,15 @@ async function handleApi(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
       try { return await handleApi(request, env); }
       catch { return json({ error: "Errore interno del servizio." }, 500); }
+    }
+    if (url.pathname.startsWith("/download/") || url.pathname.startsWith("/media/")) {
+      try { return await releaseDownload(request, env, ctx); }
+      catch (error) { return json({ error: error.message || "Download non disponibile." }, error.status || 502); }
     }
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return new Response("Lunar assets non configurati.", { status: 503 });
