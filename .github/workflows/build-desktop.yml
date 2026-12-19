@@ -220,26 +220,32 @@ jobs:
         run: |
           test -x artifacts/linux-x64/Lunar
           file artifacts/linux-x64/Lunar
-      - name: Install RPM build tools
+      - name: Build RPM inside Fedora container
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y rpm
-      - name: Build and verify RPM package
-        run: |
-          mkdir -p "$HOME/rpmbuild"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-          tar -czf "$HOME/rpmbuild/SOURCES/lunar-2.0.0.tar.gz" -C artifacts/linux-x64 .
-          cp desktop/packaging/lunar.desktop "$HOME/rpmbuild/SOURCES/lunar.desktop"
-          cp desktop/packaging/lunar.svg "$HOME/rpmbuild/SOURCES/lunar.svg"
-          rpmbuild -bb --define "_topdir $HOME/rpmbuild" desktop/packaging/lunar.spec
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" || -z "$VERSION" ]]; then VERSION="2.0.0"; fi
           mkdir -p release
-          find "$HOME/rpmbuild/RPMS" -name '*.rpm' -exec cp {} release/ \;
-          test -n "$(find release -name '*.rpm' -print -quit)"
-          sha256sum release/*.rpm | sed 's#release/##' > release/SHA256SUMS
-          (cd release && sha256sum --check SHA256SUMS)
-          rpm --checksig release/*.rpm
-          rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}' release/*.rpm
-          rpm -qpl release/*.rpm | grep -Fxq '/usr/share/applications/lunar.desktop'
-          rpm -qpl release/*.rpm | grep -Fxq '/opt/lunar/Lunar'
+          docker run --rm -v "$PWD:/work" -w /work fedora:44 bash -lc '
+            set -euo pipefail
+            dnf -y install rpm-build rpm-sign tar gzip findutils coreutils
+            TOP="$HOME/rpmbuild"
+            mkdir -p "$TOP"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+            VERSION="'"$VERSION"'"
+            sed "s/^Version:.*/Version:        $VERSION/; s#^Source0:.*#Source0:        lunar-$VERSION.tar.gz#" desktop/packaging/lunar.spec > "$TOP/SPECS/lunar.spec"
+            tar -czf "$TOP/SOURCES/lunar-$VERSION.tar.gz" -C artifacts/linux-x64 .
+            cp desktop/packaging/lunar.desktop "$TOP/SOURCES/lunar.desktop"
+            cp desktop/packaging/lunar.svg "$TOP/SOURCES/lunar.svg"
+            rpmbuild -bb --define "_topdir $TOP" "$TOP/SPECS/lunar.spec"
+            find "$TOP/RPMS" -name "*.rpm" -exec cp {} release/ \;
+            test -n "$(find release -name "*.rpm" -print -quit)"
+            rpm --checksig release/*.rpm
+            rpm -qp --qf "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}" release/*.rpm
+            rpm -qpl release/*.rpm | grep -Fxq "/usr/share/applications/lunar.desktop"
+            rpm -qpl release/*.rpm | grep -Fxq "/opt/lunar/Lunar"
+          '
+          (cd release && sha256sum *.rpm > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Upload RPM
         uses: actions/upload-artifact@v4
         with:

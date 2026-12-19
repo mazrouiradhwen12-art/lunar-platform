@@ -1,5 +1,7 @@
 #define AppName "Lunar"
-#define AppVersion "2.0.0"
+#ifndef AppVersion
+  #define AppVersion "2.0.0"
+#endif
 #define AppPublisher "Lunar"
 #define AppExeName "Lunar.exe"
 

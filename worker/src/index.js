@@ -1,15 +1,7 @@
-import { lunarMetadata, releaseDownload } from "./release-proxy.js";
 const encoder = new TextEncoder();
 const COOKIE = "lunar_admin";
 const SESSION_SECONDS = 8 * 60 * 60;
 const MAX_MANIFEST_BYTES = 160_000;
-const GH_OWNER = "mazrouiradhwen12-art";
-const GH_REPO = "lunar-platform";
-const RELEASE_CACHE_SECONDS = 300;
-const RELEASE_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/;
-const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
-const APP_CATEGORIES = new Set(["Produttività", "Giochi", "Grafica e design", "Multimedia", "Internet", "Sviluppo", "Sistema", "Sicurezza", "Istruzione", "Utility", "Altro"]);
-const REDIRECT_HOSTS = new Set(["api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-production-release-asset-2e65be.s3.amazonaws.com"]);
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -85,90 +77,25 @@ function validHttps(value) {
   if (!value) return true;
   try { return new URL(value).protocol === "https:"; } catch { return false; }
 }
-function parseLegacyRelease(value) {
-  try {
-    const url = new URL(String(value || ""));
-    if (url.protocol !== "https:" || url.hostname !== "github.com") return null;
-    const prefix = "/" + GH_OWNER + "/" + GH_REPO + "/releases/";
-    if (!url.pathname.startsWith(prefix)) return null;
-    const tail = url.pathname.slice(prefix.length).split("/").filter(Boolean);
-    if (tail[0] === "download" && tail.length >= 3) {
-      return { tag: decodeURIComponent(tail[1]), fileName: decodeURIComponent(tail.slice(2).join("/")) };
-    }
-    if (tail[0] === "tag" && tail.length === 2) return { tag: decodeURIComponent(tail[1]), fileName: "" };
-  } catch { }
-  return null;
-}
-function numericSize(value) {
-  if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? value : 0;
-  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
-    const parsed = Number(value.trim());
-    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
-  }
-  return 0;
-}
-function normalizeArchitectures(values) {
-  return safeArray(values, 8).map(value => safeText(value, 30).toLowerCase().replace("amd64", "x86_64"));
-}
-function validArchitectureList(values) {
-  if (!Array.isArray(values)) return true;
-  const normalized = values.map(value => String(value).trim().toLowerCase().replace("amd64", "x86_64"));
-  return normalized.every(value => ["x64", "x86_64", "arm64", "aarch64", "x86"].includes(value))
-    && new Set(normalized).size === normalized.length;
-}
-function packageReady(pkg, extension) {
-  const name = pkg?.fileName || "";
-  return Boolean(pkg && RELEASE_TAG_RE.test(pkg.releaseTag || "")
-    && /^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(name)
-    && name.toLowerCase().endsWith("." + extension)
-    && numericSize(pkg.size) > 0
-    && /^[a-f0-9]{64}$/.test(pkg.sha256 || ""));
-}
-function isPlaceholderGuide(value) {
-  const text = safeText(value, 12000);
-  return !text || /^(coming soon|coming soon\\.\\.\\.|coming soon…|da definire|in arrivo|tbd|todo)$/i.test(text);
-}
-function normalizeMediaUrl(value, origin) {
-  const raw = safeText(value, 1000);
-  if (!raw) return "";
-  try {
-    const url = new URL(raw, origin);
-    if (url.origin !== origin || !url.pathname.startsWith("/media/")) return "";
-    const parts = url.pathname.split("/").filter(Boolean);
-    if (parts.length !== 3 || !RELEASE_TAG_RE.test(decodeURIComponent(parts[1]))) return "";
-    const name = decodeURIComponent(parts[2]);
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,179}\\.(png|jpe?g|webp|gif)$/i.test(name)) return "";
-    return url.origin + "/media/" + encodeURIComponent(parts[1]) + "/" + encodeURIComponent(name);
-  } catch {
-    const legacy = parseLegacyRelease(raw);
-    if (legacy && /\\.(png|jpe?g|webp|gif)$/i.test(legacy.fileName)) {
-      return origin + "/media/" + encodeURIComponent(legacy.tag) + "/" + encodeURIComponent(legacy.fileName);
-    }
-    return "";
-  }
-}
-function normalizeManifest(input, id, origin) {
+function normalizeManifest(input, id) {
   const m = input && typeof input === "object" ? input : {};
   const packages = m.packages && typeof m.packages === "object" ? m.packages : {};
-  const windowsInput = packages.windows && typeof packages.windows === "object" ? packages.windows : {};
-  const rpmInput = packages.rpm && typeof packages.rpm === "object" ? packages.rpm : {};
+  const windows = packages.windows && typeof packages.windows === "object" ? packages.windows : {};
+  const rpm = packages.rpm && typeof packages.rpm === "object" ? packages.rpm : {};
   const graphics = m.graphics && typeof m.graphics === "object" ? m.graphics : {};
   const compatibility = m.compatibility && typeof m.compatibility === "object" ? m.compatibility : {};
   const guides = m.guides && typeof m.guides === "object" ? m.guides : {};
-  const baseOrigin = origin || "https://quiet-pine-4913.mazroui-radhwen12.workers.dev";
   const status = ["draft", "published", "unavailable", "archived"].includes(m.status) ? m.status : "draft";
   const cleanPackage = value => {
     const p = value && typeof value === "object" ? value : {};
-    const legacy = parseLegacyRelease(p.releaseUrl) || parseLegacyRelease(p.url);
     return {
-      url: "",
-      fileName: safeText(p.fileName, 180) || safeText(legacy?.fileName, 180),
-      size: numericSize(p.size),
+      url: safeText(p.url, 1000),
+      fileName: safeText(p.fileName, 180),
+      size: safeText(p.size, 40),
       sha256: safeText(p.sha256, 64).toLowerCase(),
-      version: safeText(p.version || m.version, 40),
-      releaseTag: safeText(p.releaseTag, 90) || safeText(legacy?.tag, 90),
-      assetId: Number.isSafeInteger(Number(p.assetId)) && Number(p.assetId) > 0 ? Number(p.assetId) : null,
-      architectures: normalizeArchitectures(p.architectures)
+      version: safeText(p.version, 40),
+      releaseUrl: safeText(p.releaseUrl, 1000),
+      architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30))
     };
   };
   const cleanCompatibility = value => {
@@ -176,28 +103,21 @@ function normalizeManifest(input, id, origin) {
     return {
       available: p.available === true,
       minimumVersion: safeText(p.minimumVersion, 60),
-      architectures: normalizeArchitectures(p.architectures),
+      architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30)),
       installModes: safeArray(p.installModes, 8).map(v => safeText(v, 40))
     };
   };
-  const windows = cleanPackage(windowsInput);
-  const rpm = cleanPackage(rpmInput);
-  const windowsReady = packageReady(windows, "exe");
-  const rpmReady = packageReady(rpm, "rpm");
-  if (windowsReady) windows.url = baseOrigin + "/download/apps/" + encodeURIComponent(id) + "/windows?v=" + encodeURIComponent(windows.version) + "&sha256=" + windows.sha256;
-  if (rpmReady) rpm.url = baseOrigin + "/download/apps/" + encodeURIComponent(id) + "/rpm?v=" + encodeURIComponent(rpm.version) + "&sha256=" + rpm.sha256;
   const cleanTextGuide = value => {
     const guide = value && typeof value === "object" ? value : {};
-    const instructions = safeText(guide.instructions, 12000);
-    return { instructions: isPlaceholderGuide(instructions) ? "" : instructions };
+    return { instructions: safeText(guide.instructions, 12000) };
   };
   const terminal = guides.terminal && typeof guides.terminal === "object" ? guides.terminal : {};
   const cleanTroubleshooting = safeArray(guides.troubleshooting, 30).map(entry => {
     if (typeof entry === "string") return { problem: safeText(entry, 500), solution: "" };
     const item = entry && typeof entry === "object" ? entry : {};
     return { problem: safeText(item.problem, 500), solution: safeText(item.solution, 1500) };
-  }).filter(item => item.problem && !isPlaceholderGuide(item.problem));
-  const result = {
+  });
+  return {
     id,
     name: safeText(m.name, 120),
     developer: safeText(m.developer, 120),
@@ -210,10 +130,10 @@ function normalizeManifest(input, id, origin) {
     features: safeArray(m.features, 30).map(v => safeText(v, 300)),
     requirements: safeArray(m.requirements, 30).map(v => safeText(v, 300)),
     graphics: {
-      icon: normalizeMediaUrl(graphics.icon, baseOrigin),
-      banner: normalizeMediaUrl(graphics.banner, baseOrigin),
-      cover: normalizeMediaUrl(graphics.cover, baseOrigin),
-      screenshots: safeArray(graphics.screenshots, 12).map(v => normalizeMediaUrl(v, baseOrigin)).filter(Boolean),
+      icon: safeText(graphics.icon, 1000),
+      banner: safeText(graphics.banner, 1000),
+      cover: safeText(graphics.cover, 1000),
+      screenshots: safeArray(graphics.screenshots, 12).map(v => safeText(v, 1000)),
       palette: ["lunar", "ocean", "forest", "sunset", "violet", "graphite", "rose", "amber"].includes(safeText(graphics.palette, 24)) ? safeText(graphics.palette, 24) : "lunar"
     },
     compatibility: {
@@ -221,12 +141,12 @@ function normalizeManifest(input, id, origin) {
       fedora: cleanCompatibility(compatibility.fedora),
       nobara: cleanCompatibility(compatibility.nobara)
     },
-    packages: { windows, rpm },
+    packages: { windows: cleanPackage(windows), rpm: cleanPackage(rpm) },
     guides: {
       windows: cleanTextGuide(guides.windows),
       wine: cleanTextGuide(guides.wine),
       linuxGui: cleanTextGuide(guides.linuxGui),
-      terminal: { commands: safeArray(terminal.commands, 30).map(v => safeText(v, 1000)).filter(v => !isPlaceholderGuide(v)) },
+      terminal: { commands: safeArray(terminal.commands, 30).map(v => safeText(v, 1000)) },
       troubleshooting: cleanTroubleshooting
     },
     changelog: safeArray(m.changelog, 30).map(v => safeText(v, 500)),
@@ -234,37 +154,17 @@ function normalizeManifest(input, id, origin) {
     createdAt: safeText(m.createdAt, 40),
     updatedAt: new Date().toISOString()
   };
-  result.compatibility.windows.available = result.compatibility.windows.available && windowsReady;
-  result.compatibility.fedora.available = result.compatibility.fedora.available && rpmReady;
-  result.compatibility.nobara.available = result.compatibility.nobara.available && rpmReady;
-  return result;
 }
-function isSafeManifest(m, origin) {
-  if (!m || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(m.id || "")) return false;
-  if (!m.name || !SEMVER_RE.test(m.version || "") || !APP_CATEGORIES.has(m.category)) return false;
-  if (!m.shortDescription || !m.description) return false;
-  for (const list of [
-    m.packages.windows.architectures, m.packages.rpm.architectures,
-    m.compatibility.windows.architectures, m.compatibility.fedora.architectures,
-    m.compatibility.nobara.architectures
-  ]) {
-    if (!validArchitectureList(list)) return false;
-  }
-  const packageOk = (pkg, platform, extension) => {
-    if (!packageReady(pkg, extension)) return false;
-    const expected = origin + "/download/apps/" + encodeURIComponent(m.id) + "/" + platform
-      + "?v=" + encodeURIComponent(pkg.version) + "&sha256=" + pkg.sha256;
-    return pkg.url === expected;
-  };
-  if (m.compatibility.windows.available && !packageOk(m.packages.windows, "windows", "exe")) return false;
-  if ((m.compatibility.fedora.available || m.compatibility.nobara.available)
-    && !packageOk(m.packages.rpm, "rpm", "rpm")) return false;
-  for (const raw of [m.graphics.icon, m.graphics.banner, m.graphics.cover, ...m.graphics.screenshots]) {
-    if (!raw) continue;
-    try {
-      const url = new URL(raw);
-      if (url.origin !== origin || !url.pathname.startsWith("/media/")) return false;
-    } catch { return false; }
+function isSafeManifest(m) {
+  const urls = [
+    m.graphics.icon, m.graphics.banner, m.graphics.cover,
+    ...m.graphics.screenshots,
+    m.packages.windows.url, m.packages.windows.releaseUrl,
+    m.packages.rpm.url, m.packages.rpm.releaseUrl
+  ];
+  if (!urls.every(validHttps)) return false;
+  for (const p of [m.packages.windows, m.packages.rpm]) {
+    if (p.sha256 && !/^[a-f0-9]{64}$/.test(p.sha256)) return false;
   }
   return true;
 }
@@ -306,10 +206,8 @@ async function handleApi(request, env) {
   if (path === "/api/catalog" && request.method === "GET") {
     try {
       const result = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published' ORDER BY name COLLATE NOCASE").all();
-      const origin = new URL(request.url).origin;
       const apps = (result.results || []).map(row => {
-        try { const raw = JSON.parse(row.manifest_json); return normalizeManifest(raw, raw.id, origin); }
-        catch { return null; }
+        try { return JSON.parse(row.manifest_json); } catch { return null; }
       }).filter(Boolean);
       return json({ apps, updatedAt: new Date().toISOString() }, 200, { "cache-control": "public, max-age=60, stale-while-revalidate=300" });
     } catch (error) {
@@ -320,11 +218,43 @@ async function handleApi(request, env) {
     const id = decodeURIComponent(path.slice("/api/catalog/".length));
     const row = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ? AND status = 'published'").bind(id).first();
     if (!row) return json({ error: "Applicazione non trovata." }, 404);
-    const raw = JSON.parse(row.manifest_json);
-    return json(normalizeManifest(raw, id, new URL(request.url).origin));
+    return json(JSON.parse(row.manifest_json));
   }
   if (path === "/api/downloads/lunar" && request.method === "GET") {
-    return lunarMetadata(request, env);
+    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
+    const tag = env.LUNAR_RELEASE_TAG || "v2.0.0";
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^v?[0-9A-Za-z._-]+$/.test(tag)) {
+      return json({ error: "Release di Lunar non configurata." }, 503);
+    }
+    const response = await fetch("https://api.github.com/repos/" + repo + "/releases/tags/" + encodeURIComponent(tag), {
+      headers: { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Website" }
+    });
+    if (response.status === 404) return json({ error: "La release di Lunar non è ancora pubblicata." }, 404);
+    if (!response.ok) return json({ error: "Release GitHub non disponibile." }, 502);
+    const release = await response.json();
+    const assets = release.assets || [];
+    const select = asset => {
+      if (!asset) return null;
+      const downloadUrl = String(asset.browser_download_url || "");
+      const digest = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
+      if (!downloadUrl.startsWith("https://") || !/^[a-f0-9]{64}$/.test(digest)) return null;
+      return {
+        name: asset.name,
+        url: downloadUrl,
+        size: asset.size,
+        sha256: digest,
+        version: release.tag_name
+      };
+    };
+    const windowsAsset = assets.find(asset => asset.name === "Lunar-Setup.exe");
+    const rpmAssets = assets.filter(asset => /\.rpm$/i.test(asset.name));
+    const rpmAsset = rpmAssets.find(asset => /x86_64\.rpm$/i.test(asset.name)) || rpmAssets[0] || null;
+    return json({
+      version: release.tag_name,
+      publishedAt: release.published_at,
+      windows: select(windowsAsset),
+      rpm: select(rpmAsset)
+    }, 200, { "cache-control": "public, max-age=300, stale-while-revalidate=900" });
   }
   if (path === "/api/admin/session" && request.method === "GET") {
     return json({ authenticated: await requireAdmin(request, env) });
@@ -459,14 +389,8 @@ async function handleApi(request, env) {
     if (file.size < 1 || file.size > maxBytes) {
       return json({ error: "Il file deve avere dimensione compresa tra 1 byte e 75 MB." }, 413);
     }
-    const magic = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-    const isExe = /\\.exe$/i.test(fileName);
-    const validMagic = isExe
-      ? magic[0] === 0x4d && magic[1] === 0x5a
-      : magic[0] === 0xed && magic[1] === 0xab && magic[2] === 0xee && magic[3] === 0xdb;
-    if (!validMagic) return json({ error: isExe ? "Firma EXE MZ non valida." : "Firma RPM ED AB EE DB non valida." }, 400);
 
-    const apiBase = "https://api.github.com/repos/" + GH_OWNER + "/" + GH_REPO;
+    const apiBase = "https://api.github.com/repos/" + repo;
     const githubHeaders = {
       "Accept": "application/vnd.github+json",
       "Authorization": "Bearer " + env.GITHUB_TOKEN,
@@ -616,15 +540,11 @@ async function handleApi(request, env) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
       try { return await handleApi(request, env); }
       catch { return json({ error: "Errore interno del servizio." }, 500); }
-    }
-    if (url.pathname.startsWith("/download/") || url.pathname.startsWith("/media/")) {
-      try { return await releaseDownload(request, env, ctx); }
-      catch (error) { return json({ error: error.message || "Download non disponibile." }, error.status || 502); }
     }
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return new Response("Lunar assets non configurati.", { status: 503 });

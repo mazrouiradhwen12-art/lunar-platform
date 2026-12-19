@@ -1,7 +1,8 @@
 {
   "name": "quiet-pine-4913",
   "main": "src/index.js",
-  "compatibility_date": "2026-12-18",
+  "compatibility_date": "2026-12-19",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "assets": {
     "directory": "../website",
