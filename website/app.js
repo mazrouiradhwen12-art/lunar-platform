@@ -471,8 +471,9 @@
     const editing = Boolean(form.elements.namedItem("id").value);
     const endpoint = editing ? "/admin/apps/" + encodeURIComponent(manifest.id) : "/admin/apps";
     try {
-      await api(endpoint, { method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(manifest) });
-      message.textContent = "Applicazione salvata correttamente.";
+      const saved = await api(endpoint, { method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(manifest) });
+      setField(form, "id", saved.id || manifest.id);
+      message.textContent = "Applicazione salvata correttamente. Ora puoi caricare i pacchetti nella sezione 05.";
       await loadAdminApps();
       toast("Catalogo aggiornato.");
       switchAdminTab("apps");
@@ -485,34 +486,85 @@
       await loadAdminApps(); toast("Applicazione archiviata.");
     } catch (error) { toast(error.message); }
   }
-  $("#releaseUploadForm")?.addEventListener("submit", async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const message = $("#uploadMessage");
-    const file = form.elements.namedItem("file")?.files?.[0];
-    if (!file) {
-      message.textContent = "Seleziona prima un file EXE o RPM.";
+  async function uploadPackageFile(file, platform, input) {
+    const form = $("#appEditor");
+    const appId = String(form.elements.namedItem("id")?.value || "").trim();
+    const status = $("#" + (platform === "windows" ? "windowsUploadMessage" : "rpmUploadMessage"));
+    if (!appId) {
+      status.textContent = "Salva prima l'applicazione come bozza. Poi potrai caricare il pacchetto.";
+      input.value = "";
       return;
     }
-    if (file.size < 1 || file.size > 75 * 1024 * 1024) {
-      message.textContent = "Il file deve avere dimensione compresa tra 1 byte e 75 MB.";
+    const expectedExtension = platform === "windows" ? /\.exe$/i : /\.rpm$/i;
+    if (!expectedExtension.test(file.name)) {
+      status.textContent = platform === "windows" ? "Seleziona un file .exe." : "Seleziona un file .rpm.";
+      input.value = "";
       return;
     }
-    message.textContent = "Caricamento su GitHub in corso…";
-    const submit = form.querySelector('button[type="submit"]');
-    submit.disabled = true;
+    if (file.size < 4 || file.size > 75 * 1024 * 1024) {
+      status.textContent = "Il file deve pesare da 4 byte a 75 MB.";
+      input.value = "";
+      return;
+    }
+    if (!crypto?.subtle?.digest) {
+      status.textContent = "Questo browser non supporta il calcolo SHA-256 sicuro.";
+      input.value = "";
+      return;
+    }
+    input.disabled = true;
+    const submit = $("#appEditor button[type=submit]");
+    if (submit) submit.disabled = true;
     try {
-      const result = await api("/admin/github/upload", { method: "POST", body: new FormData(form) });
-      const asset = result.asset || {};
-      message.textContent = "Caricato: " + asset.name + " · SHA-256 " + (asset.sha256 || "non restituito") + ". Apri l'asset nell'elenco per associarlo a un'app.";
-      form.reset();
-      await loadGithubReleases();
+      status.textContent = "Calcolo SHA-256 del file…";
+      const bytes = await file.arrayBuffer();
+      const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+        .map(value => value.toString(16).padStart(2, "0")).join("");
+      status.textContent = "Invio a GitHub… 0%";
+      await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", API + "/admin/github/upload");
+        xhr.withCredentials = true;
+        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+        xhr.setRequestHeader("X-Lunar-App-Id", appId);
+        xhr.setRequestHeader("X-Lunar-Platform", platform);
+        xhr.setRequestHeader("X-Lunar-File-Name", file.name);
+        xhr.setRequestHeader("X-Lunar-SHA256", digest);
+        xhr.upload.onprogress = event => {
+          if (event.lengthComputable) status.textContent = "Caricamento su GitHub… " + Math.round(event.loaded / event.total * 100) + "%";
+        };
+        xhr.onerror = () => reject(new Error("Connessione interrotta durante il caricamento."));
+        xhr.onload = () => {
+          let result = {};
+          try { result = JSON.parse(xhr.responseText || "{}"); } catch {}
+          if (xhr.status < 200 || xhr.status >= 300) return reject(new Error(result.error || "Upload non riuscito: HTTP " + xhr.status));
+          resolve(result);
+        };
+        xhr.send(file);
+      }).then(async result => {
+        const asset = result.asset || {};
+        const prefix = platform === "windows" ? "windows" : "rpm";
+        setField(form, prefix + "Url", asset.url || "");
+        setField(form, prefix + "File", asset.fileName || asset.name || file.name);
+        setField(form, prefix + "Size", String(asset.size || file.size));
+        setField(form, prefix + "Sha", asset.sha256 || digest);
+        setField(form, prefix + "Release", result.release?.url || "");
+        status.textContent = "Caricato e verificato: " + file.name + " · SHA-256 corrispondente.";
+        await loadAdminApps();
+        await loadFileDashboard();
+        toast("Pacchetto caricato e associato all'app.");
+      });
     } catch (error) {
-      message.textContent = error.message;
+      status.textContent = error.message || "Caricamento non riuscito.";
     } finally {
-      submit.disabled = false;
+      input.disabled = false;
+      input.value = "";
+      if (submit) submit.disabled = false;
     }
-  });
+  }
+  $$("[data-package-upload]").forEach(input => input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (file) uploadPackageFile(file, input.dataset.packageUpload, input);
+  }));
   $("#loadReleases")?.addEventListener("click", loadGithubReleases);
   async function loadGithubReleases() {
     const root = $("#releaseList");
