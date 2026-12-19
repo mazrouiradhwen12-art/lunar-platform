@@ -18,3 +18,50 @@ Check(!WorkerApiConfiguration.IsAllowedBaseUri(new Uri("https://workers.dev")), 
 Check(!WorkerApiConfiguration.IsAllowedBaseUri(new Uri("https://lunar-staging.example.workers.dev/path")), "Base paths must be rejected.");
 
 Console.WriteLine("Worker API configuration tests passed.");
+
+var legacyProductionCatalog = """
+{
+  "apps": [
+    {
+      "id": "timer",
+      "name": "Timer",
+      "developer": "Lunar",
+      "category": "Utility",
+      "version": "1.0.0",
+      "shortDescription": "Timer di prova",
+      "graphics": {
+        "icon": "https://images.example.invalid/timer.png",
+        "screenshots": ["not-a-url", "https://github.com/owner/repo/releases/download/v1/timer.png"]
+      },
+      "compatibility": { "windows": { "available": true }, "fedora": { "available": true } },
+      "packages": {
+        "windows": { "url": "https://github.com/owner/repo/releases/download/v1/timer.exe", "size": "", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+        "rpm": { "url": "https://github.com/owner/repo/releases/download/v1/timer.rpm", "size": "unknown", "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+      },
+      "features": "legacy-invalid-array",
+      "requirements": null
+    },
+    { "id": "broken", "name": { "unexpected": true } },
+    { "id": "good-app", "name": "Good App", "features": ["ok", 42, null] }
+  ]
+}
+""";
+var parsedLegacy = CatalogParser.Parse(legacyProductionCatalog);
+Check(parsedLegacy.Apps.Count == 2, "A malformed app must not prevent later valid apps from loading.");
+var timer = parsedLegacy.Apps.Single(app => app.Id == "timer");
+Check(timer.Packages.Windows.Size == 0 && timer.Packages.Rpm.Size == 0, "Empty or non-numeric package sizes must be treated as unavailable.");
+Check(timer.Packages.Windows.Url == "" && !timer.Compatibility.Windows.Available, "Untrusted GitHub package URLs must be rejected without crashing.");
+Check(timer.Graphics.Icon == "" && timer.Graphics.Screenshots.Count == 0, "Invalid legacy image URLs must be discarded.");
+Check(timer.Features.Count == 0 && timer.Requirements.Count == 0, "Malformed or missing arrays must become empty arrays.");
+var good = parsedLegacy.Apps.Single(app => app.Id == "good-app");
+Check(good.Features.SequenceEqual(new[] { "ok" }), "Invalid array elements must be skipped.");
+
+foreach (var malformed in new[] { "", "   ", "{ \"apps\": [" })
+{
+    var rejected = false;
+    try { _ = CatalogParser.Parse(malformed); }
+    catch (System.Text.Json.JsonException) { rejected = true; }
+    Check(rejected, "Empty or truncated catalog JSON must be rejected for cache fallback.");
+}
+
+Console.WriteLine("Tolerant catalog parsing tests passed.");
