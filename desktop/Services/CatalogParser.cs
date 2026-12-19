@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Lunar.Desktop.Services;
 
 namespace Lunar.Desktop;
 
