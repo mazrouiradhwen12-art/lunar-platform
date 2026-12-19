@@ -57,27 +57,27 @@ jobs:
           const navigationRoutes = ["home", "presentazione", "download", "installazione", "supporto"];
           const publicRoutes = ["home", "presentazione", "download", "installazione", "supporto", "system"];
           for (const route of navigationRoutes) {
-            assert.match(html, new RegExp('<a\\\\b[^>]*href="#' + route + '"[^>]*data-route="' + route + '"'));
+            assert.ok(html.includes('href="#' + route + '" data-route="' + route + '"'), "Missing navigation link: " + route);
           }
           for (const route of publicRoutes) {
             assert.ok(html.includes('data-page="' + route + '"'), "Missing page: " + route);
             assert.ok(app.includes('"' + route + '"'), "Missing route handling: " + route);
           }
-          assert.match(app, /const publicRoutes = \\["home", "presentazione", "download", "installazione", "supporto", "system"\\]/);
-          assert.doesNotMatch(html, /data-route="store"/);
-          assert.doesNotMatch(html, /data-page="store"/);
+          assert.ok(app.includes('const publicRoutes = ["home", "presentazione", "download", "installazione", "supporto", "system"]'), "Public routes changed unexpectedly");
+          assert.ok(!html.includes('data-route="store"'), "The removed public Store route must not reappear");
+          assert.ok(!html.includes('data-page="store"'), "The removed public Store page must not reappear");
 
-          assert.match(html, /id="page-download" data-page="download"/);
-          assert.match(html, /id="windowsDownload"/);
-          assert.match(html, /id="rpmDownload"/);
-          assert.match(html, /id="downloadStatus"/);
-          assert.match(html, /<h2>Wine<\\/h2>/);
-          assert.match(app, /showReleaseStatus/);
-          assert.match(app, /Keep the editor contents so Windows and RPM assets can be selected in sequence/);
-          assert.match(html, /id="releaseUploadForm"/);
-          assert.match(app, /\\/admin\\/github\\/upload/);
-          assert.match(worker, /\\/api\\/admin\\/github\\/upload/);
-          assert.match(worker, /\\/api\\/admin\\/github\\/image/);
+          assert.ok(html.includes('id="page-download" data-page="download"'));
+          assert.ok(html.includes('id="windowsDownload"'));
+          assert.ok(html.includes('id="rpmDownload"'));
+          assert.ok(html.includes('id="downloadStatus"'));
+          assert.ok(html.includes("<h2>Wine</h2>"));
+          assert.ok(app.includes("showReleaseStatus"));
+          assert.ok(app.includes("Keep the editor contents so Windows and RPM assets can be selected in sequence"));
+          assert.ok(html.includes('id="releaseUploadForm"'));
+          assert.ok(app.includes("/admin/github/upload"));
+          assert.ok(worker.includes("/api/admin/github/upload"));
+          assert.ok(worker.includes("/api/admin/github/image"));
           console.log("Website navigation, downloads, Wine card and admin upload routes OK");
           NODE
       - name: Validate Wrangler JSON
