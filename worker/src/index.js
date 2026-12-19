@@ -84,14 +84,14 @@ const APP_CATEGORIES = new Set([
   "Produttività", "Giochi", "Grafica e design", "Multimedia", "Internet",
   "Sviluppo", "Sistema", "Sicurezza", "Istruzione", "Utility", "Altro"
 ]);
-const SEMVER_PATTERN = /^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$/;
+const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const ARCH_ALIASES = new Map([
   ["x64", "x86_64"], ["amd64", "x86_64"], ["x86_64", "x86_64"],
   ["arm64", "aarch64"], ["aarch64", "aarch64"], ["x86", "x86"]
 ]);
 function numericBytes(value) {
   if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? value : 0;
-  if (typeof value === "string" && /^\\d+$/.test(value.trim())) {
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
     const number = Number(value.trim());
     return Number.isSafeInteger(number) && number > 0 ? number : 0;
   }
@@ -114,7 +114,7 @@ function isSemver(value) {
 }
 function isPlaceholder(value) {
   const clean = safeText(value, 12000);
-  return !clean || /^(coming\\s+soon|da\\s+definire|in\\s+arrivo|tbd|todo)(?:[.!…\\s]*)$/i.test(clean);
+  return !clean || /^(coming\s+soon|da\s+definire|in\s+arrivo|tbd|todo)(?:[.!…\s]*)$/i.test(clean);
 }
 
 function normalizeManifest(input, id) {
