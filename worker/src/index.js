@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
+import { lunarMetadata, releaseDownload } from "./release-proxy.js";
 const encoder = new TextEncoder();
 const COOKIE = "lunar_admin";
 const SESSION_SECONDS = 8 * 60 * 60;
 const MAX_MANIFEST_BYTES = 160_000;
 const GH_OWNER = "mazrouiradhwen12-art";
 const GH_REPO = "lunar-platform";
-const GH_BASE = "https://api.github.com/repos/" + GH_OWNER + "/" + GH_REPO;
 const RELEASE_CACHE_SECONDS = 300;
 const RELEASE_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/;
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -307,8 +306,10 @@ async function handleApi(request, env) {
   if (path === "/api/catalog" && request.method === "GET") {
     try {
       const result = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published' ORDER BY name COLLATE NOCASE").all();
+      const origin = new URL(request.url).origin;
       const apps = (result.results || []).map(row => {
-        try { return JSON.parse(row.manifest_json); } catch { return null; }
+        try { const raw = JSON.parse(row.manifest_json); return normalizeManifest(raw, raw.id, origin); }
+        catch { return null; }
       }).filter(Boolean);
       return json({ apps, updatedAt: new Date().toISOString() }, 200, { "cache-control": "public, max-age=60, stale-while-revalidate=300" });
     } catch (error) {
@@ -319,43 +320,11 @@ async function handleApi(request, env) {
     const id = decodeURIComponent(path.slice("/api/catalog/".length));
     const row = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ? AND status = 'published'").bind(id).first();
     if (!row) return json({ error: "Applicazione non trovata." }, 404);
-    return json(JSON.parse(row.manifest_json));
+    const raw = JSON.parse(row.manifest_json);
+    return json(normalizeManifest(raw, id, new URL(request.url).origin));
   }
   if (path === "/api/downloads/lunar" && request.method === "GET") {
-    const repo = GH_OWNER + "/" + GH_REPO;
-    const tag = env.LUNAR_RELEASE_TAG || "v2.0.0";
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^v?[0-9A-Za-z._-]+$/.test(tag)) {
-      return json({ error: "Release di Lunar non configurata." }, 503);
-    }
-    const response = await fetch("https://api.github.com/repos/" + repo + "/releases/tags/" + encodeURIComponent(tag), {
-      headers: { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Website" }
-    });
-    if (response.status === 404) return json({ error: "La release di Lunar non è ancora pubblicata." }, 404);
-    if (!response.ok) return json({ error: "Release GitHub non disponibile." }, 502);
-    const release = await response.json();
-    const assets = release.assets || [];
-    const select = asset => {
-      if (!asset) return null;
-      const downloadUrl = String(asset.browser_download_url || "");
-      const digest = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
-      if (!downloadUrl.startsWith("https://") || !/^[a-f0-9]{64}$/.test(digest)) return null;
-      return {
-        name: asset.name,
-        url: downloadUrl,
-        size: asset.size,
-        sha256: digest,
-        version: release.tag_name
-      };
-    };
-    const windowsAsset = assets.find(asset => asset.name === "Lunar-Setup.exe");
-    const rpmAssets = assets.filter(asset => /\.rpm$/i.test(asset.name));
-    const rpmAsset = rpmAssets.find(asset => /x86_64\.rpm$/i.test(asset.name)) || rpmAssets[0] || null;
-    return json({
-      version: release.tag_name,
-      publishedAt: release.published_at,
-      windows: select(windowsAsset),
-      rpm: select(rpmAsset)
-    }, 200, { "cache-control": "public, max-age=300, stale-while-revalidate=900" });
+    return lunarMetadata(request, env);
   }
   if (path === "/api/admin/session" && request.method === "GET") {
     return json({ authenticated: await requireAdmin(request, env) });
@@ -647,11 +616,15 @@ async function handleApi(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
       try { return await handleApi(request, env); }
       catch { return json({ error: "Errore interno del servizio." }, 500); }
+    }
+    if (url.pathname.startsWith("/download/") || url.pathname.startsWith("/media/")) {
+      try { return await releaseDownload(request, env, ctx); }
+      catch (error) { return json({ error: error.message || "Download non disponibile." }, error.status || 502); }
     }
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return new Response("Lunar assets non configurati.", { status: 503 });
