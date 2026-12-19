@@ -93,15 +93,15 @@ public static class CatalogParser
         string.IsNullOrWhiteSpace(value)
         || (Uri.TryCreate(value, UriKind.Absolute, out var uri)
             && uri.Scheme == Uri.UriSchemeHttps
-            && uri.Host.EndsWith(".workers.dev", StringComparison.OrdinalIgnoreCase)
+            && WorkerApiConfiguration.IsConfiguredWorkerUri(uri)
+            && uri.AbsolutePath.StartsWith("/download/", StringComparison.Ordinal)
             && string.IsNullOrEmpty(uri.UserInfo));
 
     private static bool IsSafeImageUrl(string? value) =>
         !string.IsNullOrWhiteSpace(value)
         && Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && uri.Scheme == Uri.UriSchemeHttps
-        && uri.Host.EndsWith(".workers.dev", StringComparison.OrdinalIgnoreCase)
-        && uri.AbsolutePath.StartsWith("/media/", StringComparison.Ordinal);
+        && WorkerApiConfiguration.IsMediaUrl(value);
 
     private static string SafeImageUrl(string? value) => IsSafeImageUrl(value) ? value! : "";
 
