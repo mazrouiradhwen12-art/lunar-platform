@@ -686,11 +686,7 @@
     if (!files.length) return;
     const tag = $("#imageReleaseTag")?.value || "";
     const status = $("#imageUploadMessage");
-    if (!tag) {
-      status.textContent = "Prima seleziona una Release GitHub nel menu “Release GitHub dove salvare le immagini”.";
-      input.value = "";
-      return;
-    }
+    if (!tag) $("#imageReleaseTag").value = "lunar-media";
     const target = input.dataset.imageTarget;
     input.disabled = true;
     try {
@@ -838,10 +834,10 @@
       const data = await api("/admin/github/releases");
       const imageTag = $("#imageReleaseTag");
       if (imageTag) {
-        const previousTag = imageTag.value;
-        imageTag.replaceChildren(new Option("Seleziona una release…", ""));
-        (data.releases || []).forEach(release => imageTag.add(new Option(release.tag + (release.name ? " · " + release.name : ""), release.tag)));
-        if ((data.releases || []).some(release => release.tag === previousTag)) imageTag.value = previousTag;
+        const previousTag = imageTag.value || "lunar-media";
+        imageTag.replaceChildren(new Option("Archivio immagini Lunar · automatico", "lunar-media"));
+        (data.releases || []).filter(release => release.tag !== "lunar-media").forEach(release => imageTag.add(new Option(release.tag + (release.name ? " · " + release.name : ""), release.tag)));
+        if (previousTag === "lunar-media" || (data.releases || []).some(release => release.tag === previousTag)) imageTag.value = previousTag;
       }
       root.replaceChildren();
       if (!data.releases?.length) { root.textContent = "Nessuna release trovata."; return; }
