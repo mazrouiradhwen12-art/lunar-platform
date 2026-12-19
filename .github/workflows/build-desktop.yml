@@ -44,7 +44,7 @@ jobs:
       - name: Run Worker API regression tests
         working-directory: worker
         run: npm test
-      - name: Verify public Store navigation and route coverage
+      - name: Verify public navigation, download page and admin upload coverage
         run: |
           node --input-type=module - <<'NODE'
           import fs from "node:fs";
@@ -52,23 +52,33 @@ jobs:
           const html = fs.readFileSync("website/index.html", "utf8");
           const app = fs.readFileSync("website/app.js", "utf8");
           const worker = fs.readFileSync("worker/src/index.js", "utf8");
-          assert.match(html, /<a href="#store" data-route="store">Store<\/a>/);
-          assert.match(html, /<a href="#store">Store<\/a>/);
-          assert.match(html, /data-page="store"/);
-          assert.match(app, /"store"/);
-          for (const route of ["home", "presentazione", "download", "installazione", "supporto", "store", "system"]) {
+
+          // The website intentionally has no public Store route; the software catalog is in the desktop app.
+          const navigationRoutes = ["home", "presentazione", "download", "installazione", "supporto"];
+          const publicRoutes = ["home", "presentazione", "download", "installazione", "supporto", "system"];
+          for (const route of navigationRoutes) {
+            assert.match(html, new RegExp('<a\\\\b[^>]*href="#' + route + '"[^>]*data-route="' + route + '"'));
+          }
+          for (const route of publicRoutes) {
             assert.ok(html.includes('data-page="' + route + '"'), "Missing page: " + route);
             assert.ok(app.includes('"' + route + '"'), "Missing route handling: " + route);
           }
+          assert.match(app, /const publicRoutes = \\["home", "presentazione", "download", "installazione", "supporto", "system"\\]/);
+          assert.doesNotMatch(html, /data-route="store"/);
+          assert.doesNotMatch(html, /data-page="store"/);
+
+          assert.match(html, /id="page-download" data-page="download"/);
           assert.match(html, /id="windowsDownload"/);
           assert.match(html, /id="rpmDownload"/);
           assert.match(html, /id="downloadStatus"/);
+          assert.match(html, /<h2>Wine<\\/h2>/);
           assert.match(app, /showReleaseStatus/);
           assert.match(app, /Keep the editor contents so Windows and RPM assets can be selected in sequence/);
           assert.match(html, /id="releaseUploadForm"/);
-          assert.match(app, /\/admin\/github\/upload/);
-          assert.match(worker, /\/api\/admin\/github\/upload/);
-          console.log("Website navigation, downloads, admin upload and routes OK");
+          assert.match(app, /\\/admin\\/github\\/upload/);
+          assert.match(worker, /\\/api\\/admin\\/github\\/upload/);
+          assert.match(worker, /\\/api\\/admin\\/github\\/image/);
+          console.log("Website navigation, downloads, Wine card and admin upload routes OK");
           NODE
       - name: Validate Wrangler JSON
         run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
