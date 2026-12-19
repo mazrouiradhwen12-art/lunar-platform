@@ -193,6 +193,63 @@ async function recordLoginFailure(env, rate) {
 async function requireAdmin(request, env) {
   return validSession(request, env.SESSION_SECRET);
 }
+function workerizeManifest(raw, origin) {
+  const app = JSON.parse(JSON.stringify(raw || {}));
+  app.packages = app.packages || {};
+  app.compatibility = app.compatibility || {};
+  const tagAndName = (pkg) => {
+    let tag = String(pkg.releaseTag || ""), name = String(pkg.fileName || "");
+    for (const candidate of [pkg.releaseUrl, pkg.url]) {
+      try {
+        const u = new URL(candidate);
+        if (u.protocol !== "https:" || u.hostname !== "github.com") continue;
+        const parts = u.pathname.split("/").filter(Boolean);
+        if (parts[0] !== "mazrouiradhwen12-art" || parts[1] !== "lunar-platform") continue;
+        const d = parts.indexOf("download");
+        if (d >= 0 && parts[d + 1]) { tag ||= parts[d + 1]; name ||= parts.slice(d + 2).join("/"); }
+      } catch {}
+    }
+    return {tag,name};
+  };
+  for (const [platform,ext] of [["windows","exe"],["rpm","rpm"]]) {
+    const pkg = app.packages[platform] || {};
+    const ref = tagAndName(pkg);
+    const valid = /^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(ref.tag)
+      && /^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(ref.name)
+      && ref.name.toLowerCase().endsWith("." + ext)
+      && Number.isSafeInteger(Number(pkg.size)) && Number(pkg.size) > 0
+      && /^[a-f0-9]{64}$/i.test(String(pkg.sha256 || ""));
+    pkg.releaseTag = ref.tag;
+    pkg.fileName = ref.name;
+    pkg.size = valid ? Number(pkg.size) : 0;
+    pkg.url = valid ? origin + "/download/apps/" + encodeURIComponent(app.id) + "/" + platform + "?sha256=" + String(pkg.sha256).toLowerCase() : "";
+    app.packages[platform] = pkg;
+    if (platform === "windows") {
+      app.compatibility.windows = app.compatibility.windows || {};
+      app.compatibility.windows.available = app.compatibility.windows.available === true && valid;
+    } else {
+      for (const os of ["fedora","nobara"]) {
+        app.compatibility[os] = app.compatibility[os] || {};
+        app.compatibility[os].available = app.compatibility[os].available === true && valid;
+      }
+    }
+  }
+  const media = value => {
+    try {
+      const u = new URL(value);
+      if (u.protocol !== "https:" || u.hostname !== "github.com") return "";
+      const p = u.pathname.split("/").filter(Boolean), d = p.indexOf("download");
+      if (p[0] !== "mazrouiradhwen12-art" || p[1] !== "lunar-platform" || d < 0 || !p[d+1] || !p[d+2]) return "";
+      if (!/\.(png|jpe?g|webp|gif)$/i.test(p.slice(d+2).join("/"))) return "";
+      return origin + "/media/" + encodeURIComponent(p[d+1]) + "/" + encodeURIComponent(p.slice(d+2).join("/"));
+    } catch { return ""; }
+  };
+  app.graphics = app.graphics || {};
+  for (const key of ["icon","banner","cover"]) app.graphics[key] = media(app.graphics[key]);
+  app.graphics.screenshots = (app.graphics.screenshots || []).map(media).filter(Boolean);
+  return app;
+}
+
 async function handleApi(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -207,8 +264,9 @@ async function handleApi(request, env) {
   if (path === "/api/catalog" && request.method === "GET") {
     try {
       const result = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published' ORDER BY name COLLATE NOCASE").all();
+      const origin = new URL(request.url).origin;
       const apps = (result.results || []).map(row => {
-        try { return JSON.parse(row.manifest_json); } catch { return null; }
+        try { return workerizeManifest(JSON.parse(row.manifest_json), origin); } catch { return null; }
       }).filter(Boolean);
       return json({ apps, updatedAt: new Date().toISOString() }, 200, { "cache-control": "public, max-age=60, stale-while-revalidate=300" });
     } catch (error) {
@@ -219,7 +277,7 @@ async function handleApi(request, env) {
     const id = decodeURIComponent(path.slice("/api/catalog/".length));
     const row = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ? AND status = 'published'").bind(id).first();
     if (!row) return json({ error: "Applicazione non trovata." }, 404);
-    return json(JSON.parse(row.manifest_json));
+    return json(workerizeManifest(JSON.parse(row.manifest_json), new URL(request.url).origin));
   }
   if (path === "/api/downloads/lunar" && request.method === "GET") {
     return lunarMetadata(request, env);
