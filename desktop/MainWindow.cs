@@ -876,29 +876,66 @@ public sealed class MainWindow : Window
     {
         if (_catalogLoading) return;
         _catalogLoading = true;
+        var retryRequested = false;
         try
         {
             using var response = await CatalogHttp.GetAsync(CatalogUrl);
             response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync();
-            var data = await JsonSerializer.DeserializeAsync<CatalogResponse>(stream, JsonOptions);
+            var payload = await response.Content.ReadAsStringAsync();
+            if (string.IsNullOrWhiteSpace(payload))
+                throw new JsonException("Il server ha restituito una risposta vuota.");
+            var data = CatalogParser.Parse(payload);
             _catalog.Clear();
-            _catalog.AddRange(data?.Apps ?? []);
+            _catalog.AddRange(data.Apps);
             SaveCatalogCache();
             _status.Text = _catalog.Count + " applicazioni nel catalogo · sincronizzato";
         }
-        catch
+        catch (Exception ex)
         {
+            LunarLog.Write("Impossibile caricare il catalogo da " + CatalogUrl, ex);
             LoadCatalogCache();
             _status.Text = _catalog.Count > 0
-                ? "Modalità offline · catalogo locale"
-                : "Catalogo non raggiungibile. Verifica la connessione o riprova più tardi.";
+                ? "Impossibile caricare il catalogo · modalità offline (cache locale)"
+                : "Impossibile caricare il catalogo";
+            retryRequested = await ShowCatalogErrorAsync();
         }
         finally
         {
             _catalogLoading = false;
             if (_currentPage == "Home" || _currentPage == "Store") SetPage(_currentPage);
         }
+
+        if (retryRequested)
+            await LoadCatalogAsync(force: true);
+    }
+
+    private async Task<bool> ShowCatalogErrorAsync()
+    {
+        var message = _catalog.Count > 0
+            ? "Impossibile caricare il catalogo. Lunar sta usando la copia locale salvata in precedenza. Puoi riprovare."
+            : "Impossibile caricare il catalogo. Controlla la connessione e riprova.";
+        var retry = new Button { Content = "Riprova", HorizontalAlignment = HorizontalAlignment.Right };
+        var close = new Button { Content = "Chiudi", HorizontalAlignment = HorizontalAlignment.Right };
+        var panel = new StackPanel { Margin = new Thickness(22), Spacing = 16 };
+        panel.Children.Add(Heading("Impossibile caricare il catalogo", 18));
+        panel.Children.Add(Body(message));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+        actions.Children.Add(close);
+        actions.Children.Add(retry);
+        panel.Children.Add(actions);
+        var dialog = new Window
+        {
+            Title = "Lunar · Catalogo",
+            Width = 480,
+            Height = 230,
+            MinWidth = 400,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White,
+            Content = panel
+        };
+        retry.Click += (_, _) => dialog.Close(true);
+        close.Click += (_, _) => dialog.Close(false);
+        return await dialog.ShowDialog<bool>(this);
     }
 
     private void SaveCatalogCache()
@@ -908,7 +945,7 @@ public sealed class MainWindow : Window
             Directory.CreateDirectory(_configDirectory);
             File.WriteAllText(Path.Combine(_configDirectory, "catalog-cache.json"), JsonSerializer.Serialize(new CatalogResponse { Apps = _catalog }, JsonOptions));
         }
-        catch { }
+        catch (Exception ex) { LunarLog.Write("Impossibile salvare la cache del catalogo.", ex); }
     }
 
     private void LoadCatalogCache()
@@ -917,10 +954,11 @@ public sealed class MainWindow : Window
         {
             var path = Path.Combine(_configDirectory, "catalog-cache.json");
             if (!File.Exists(path)) return;
-            var data = JsonSerializer.Deserialize<CatalogResponse>(File.ReadAllText(path), JsonOptions);
-            _catalog.Clear(); _catalog.AddRange(data?.Apps ?? []);
+            var data = CatalogParser.Parse(File.ReadAllText(path));
+            _catalog.Clear();
+            _catalog.AddRange(data.Apps);
         }
-        catch { }
+        catch (Exception ex) { LunarLog.Write("Impossibile leggere la cache locale del catalogo.", ex); }
     }
 
     private void LoadLocalState()
@@ -1077,8 +1115,16 @@ public sealed class MainWindow : Window
         return Environment.OSVersion.Platform.ToString();
     }
 
-    private static string GetConfigDirectory() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lunar");
+    private static string GetConfigDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lunar");
+        var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        var root = string.IsNullOrWhiteSpace(dataHome)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share")
+            : dataHome;
+        return Path.Combine(root, "Lunar");
+    }
 
     private static Border Card() => new()
     {
