@@ -79,7 +79,9 @@ jobs:
           assert.ok(html.includes('id="downloadStatus"'));
           assert.ok(html.includes("<h2>Wine</h2>"));
           assert.ok(app.includes("showReleaseStatus"));
-          assert.ok(app.includes("Keep the editor contents so Windows and RPM assets can be selected in sequence"));
+          assert.ok(app.includes("function uploadPackageFile(file, platform, input)"), "Package upload must be attached to the app editor");
+          assert.ok(app.includes("crypto.subtle.digest"), "Browser must calculate the expected SHA-256 before upload");
+          assert.ok(app.includes("xhr.upload.onprogress"), "Package upload must report real progress");
           assert.ok(html.includes('data-package-upload="windows"') && html.includes('data-package-upload="rpm"'), "Per-app package file inputs are required");
           assert.ok(html.includes('id="fileDashboardList"') && html.includes('id="loadFiles"'), "Admin file dashboard is required");
           assert.match(html, /<input name="version" required[^>]*pattern="/, "Version field must validate SemVer before submission");
