@@ -93,6 +93,17 @@ jobs:
           assert.match(worker, /pkg\.size = valid \? Number\(pkg\.size\) : 0/);
           console.log("Worker numeric package metadata matches the desktop C# model");
           NODE
+      - name: Verify supported desktop platform detection
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const source = fs.readFileSync("desktop/MainWindow.cs", "utf8");
+          assert.match(source, /OperatingSystem\.IsWindows\(\)\s*\?\s*"windows"\s*:\s*OperatingSystem\.IsLinux\(\)\s*\?\s*"linux"\s*:\s*"unsupported"/);
+          assert.match(source, /if \(!OperatingSystem\.IsWindows\(\) && !OperatingSystem\.IsLinux\(\)\) return null;/);
+          assert.match(source, /version\.Build >= 22000 \? "Windows 11" : "Windows 10"/);
+          console.log("Unsupported hosts do not advertise installers; Windows 10/11 are distinguished by build");
+          NODE
       - name: Validate Wrangler JSON
         run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
       - name: Bundle Cloudflare Worker in dry-run mode

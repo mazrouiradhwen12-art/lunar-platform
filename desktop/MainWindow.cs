@@ -847,6 +847,8 @@ public sealed class MainWindow : Window
     {
         if (platform == "windows")
         {
+            // Windows EXE packages run natively on Windows or through Wine on Linux.
+            if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return null;
             var package = app.Packages.Windows;
             return app.Compatibility.Windows.Available
                 && IsHttps(package.Url)
@@ -897,8 +899,15 @@ public sealed class MainWindow : Window
     private static bool IsHttps(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
-    private string PreferredPlatformName() => GetAppPreference(new LunarApp { Id = "__global__" }) == "windows" ? "Windows" : "Fedora / Nobara";
-    private static string DetectHostPlatform() => OperatingSystem.IsWindows() ? "windows" : "linux";
+    private string PreferredPlatformName() => GetAppPreference(new LunarApp { Id = "__global__" }) switch
+    {
+        "windows" => "Windows",
+        "linux" => "Fedora / Nobara",
+        _ => "Sistema non supportato"
+    };
+    private static string DetectHostPlatform() => OperatingSystem.IsWindows()
+        ? "windows"
+        : OperatingSystem.IsLinux() ? "linux" : "unsupported";
 
     private static bool IsFedoraOrNobara()
     {
@@ -920,7 +929,12 @@ public sealed class MainWindow : Window
     }
     private static string HostName()
     {
-        if (OperatingSystem.IsWindows()) return "Windows " + Environment.OSVersion.Version.Major;
+        if (OperatingSystem.IsWindows())
+        {
+            var version = Environment.OSVersion.Version;
+            // Windows 11 uses build 22000 or newer; Windows 10 and 11 share major version 10.
+            return version.Build >= 22000 ? "Windows 11" : "Windows 10";
+        }
         if (OperatingSystem.IsLinux())
         {
             try
