@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Lunar.Desktop.Services;
 using System.Reflection;
 using System.Diagnostics;
+using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -353,6 +354,9 @@ public sealed class MainWindow : Window
         _pageBody.Children.Add(SettingRow("Catalogo", WorkerApiConfiguration.DisplayBaseUrl));
         _pageBody.Children.Add(Body("Lunar non esegue monitoraggio CPU/GPU, non mantiene servizi in background e non richiede un account."));
         _pageBody.Children.Add(AsyncButton("Copia diagnostica", CopyDiagnosticsAsync, "#26313D"));
+        _pageBody.Children.Add(Heading("Manutenzione", 20));
+        _pageBody.Children.Add(Body("La disinstallazione rimuove il programma Lunar ma conserva preferiti, cronologia e dati personali nella cartella utente."));
+        _pageBody.Children.Add(AsyncButton("Disinstalla Lunar…", UninstallLunarAsync, "#9E3434"));
     }
 
     private Control CreateAppCard(LunarApp app, string? extra = null)
@@ -847,6 +851,219 @@ public sealed class MainWindow : Window
             _status.Text = "Aggiornamento Lunar non completato.";
             await ShowMessageAsync("Errore aggiornamento Lunar", ex.Message);
         }
+    }
+
+    private async Task UninstallLunarAsync()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var uninstallers = FindRegisteredLunarUninstallers();
+            if (uninstallers.Count == 0)
+            {
+                await ShowMessageAsync("Disinstallazione di Lunar", "Non è stata trovata un'installazione di Lunar registrata per questo account Windows. Nessun file verrà eliminato.");
+                return;
+            }
+
+            var found = string.Join(Environment.NewLine, uninstallers.Select(path => "• " + Path.GetDirectoryName(path)));
+            if (!await ConfirmAsync(
+                    "Prima conferma",
+                    $"Sono state trovate {uninstallers.Count} installazioni registrate di Lunar:{Environment.NewLine}{found}{Environment.NewLine}{Environment.NewLine}Vuoi continuare?"))
+                return;
+
+            if (!await ConfirmAsync(
+                    "Conferma finale",
+                    "Verranno avviati tutti i disinstallatori ufficiali di Lunar trovati in Windows. Saranno rimossi soltanto i file del programma e le relative voci di disinstallazione. Preferiti, cronologia e impostazioni nella cartella utente resteranno intatti. Procedere?"))
+                return;
+
+            var started = new List<string>();
+            var failures = new List<string>();
+            foreach (var uninstaller in uninstallers)
+            {
+                try
+                {
+                    var start = new ProcessStartInfo
+                    {
+                        FileName = uninstaller,
+                        WorkingDirectory = Path.GetDirectoryName(uninstaller)!,
+                        UseShellExecute = true
+                    };
+                    start.ArgumentList.Add("/VERYSILENT");
+                    start.ArgumentList.Add("/SUPPRESSMSGBOXES");
+                    start.ArgumentList.Add("/NORESTART");
+                    var process = Process.Start(start);
+                    if (process is null) failures.Add(uninstaller);
+                    else started.Add(uninstaller);
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(Path.GetFileName(uninstaller) + ": " + ex.Message);
+                }
+            }
+
+            if (started.Count == 0)
+            {
+                await ShowMessageAsync("Disinstallazione non avviata", "Nessun disinstallatore è stato avviato. Puoi rimuovere Lunar da Impostazioni di Windows.");
+                return;
+            }
+
+            LunarLog.Write($"Disinstallazione Windows avviata: {started.Count} installazione/i.");
+            if (failures.Count > 0)
+                LunarLog.Write("Alcuni disinstallatori non sono stati avviati: " + string.Join("; ", failures));
+            await ShowMessageAsync(
+                "Disinstallazione avviata",
+                $"Avviati {started.Count} disinstallatori ufficiali di Lunar. Questa applicazione si chiuderà per consentire la rimozione.");
+            Close();
+            return;
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            var rpm = FindExecutable("rpm");
+            var dnf = FindExecutable("dnf");
+            var pkexec = FindExecutable("pkexec");
+            if (rpm is null || dnf is null || pkexec is null)
+            {
+                await ShowMessageAsync(
+                    "Disinstallazione non disponibile",
+                    "Per rimuovere il pacchetto nativo Lunar servono rpm, dnf e pkexec. Puoi comunque rimuovere Lunar dal gestore software della distribuzione.");
+                return;
+            }
+
+            try
+            {
+                using var query = Process.Start(new ProcessStartInfo
+                {
+                    FileName = rpm,
+                    ArgumentList = { "-q", "lunar" },
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                });
+                if (query is null)
+                {
+                    await ShowMessageAsync("Disinstallazione di Lunar", "Non è stato possibile verificare il pacchetto installato.");
+                    return;
+                }
+                var output = await query.StandardOutput.ReadToEndAsync();
+                await query.WaitForExitAsync();
+                if (query.ExitCode != 0)
+                {
+                    await ShowMessageAsync("Disinstallazione di Lunar", "Non risulta installato un pacchetto RPM chiamato lunar. Nessun file verrà eliminato.");
+                    return;
+                }
+
+                if (!await ConfirmAsync(
+                        "Prima conferma",
+                        "È installato il pacchetto " + output.Trim() + ". Vuoi avviare la sua rimozione?"))
+                    return;
+
+                if (!await ConfirmAsync(
+                        "Conferma finale",
+                        "Il gestore pacchetti rimuoverà soltanto Lunar. Preferiti, cronologia e impostazioni personali conservati nella cartella utente non verranno cancellati. Procedere?"))
+                    return;
+
+                var uninstall = new ProcessStartInfo { FileName = pkexec, UseShellExecute = false };
+                uninstall.ArgumentList.Add(dnf);
+                uninstall.ArgumentList.Add("remove");
+                uninstall.ArgumentList.Add("--assumeyes");
+                uninstall.ArgumentList.Add("lunar");
+                var process = Process.Start(uninstall);
+                if (process is null)
+                {
+                    await ShowMessageAsync("Disinstallazione non avviata", "Non è stato possibile avviare pkexec.");
+                    return;
+                }
+
+                LunarLog.Write("Disinstallazione RPM di Lunar avviata tramite pkexec/dnf.");
+                await ShowMessageAsync("Disinstallazione avviata", "Il sistema ti chiederà l'autorizzazione amministrativa. Lunar si chiuderà per consentire la rimozione.");
+                Close();
+            }
+            catch (Exception ex)
+            {
+                LunarLog.Write("Errore durante l'avvio della disinstallazione RPM.", ex);
+                await ShowMessageAsync("Errore di disinstallazione", ex.Message);
+            }
+            return;
+        }
+
+        await ShowMessageAsync("Sistema non supportato", "La rimozione guidata è disponibile per Windows e Fedora/Nobara.");
+    }
+
+    private static IReadOnlyList<string> FindRegisteredLunarUninstallers()
+    {
+        const string appKeyName = "{B1A34D19-7A80-4D7B-8B68-5A1D4B89C1F2}_is1";
+        const string uninstallPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hives = new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine };
+        var views = Environment.Is64BitOperatingSystem
+            ? new[] { RegistryView.Registry64, RegistryView.Registry32 }
+            : new[] { RegistryView.Registry32 };
+
+        foreach (var hive in hives)
+        foreach (var view in views)
+        {
+            try
+            {
+                using var root = RegistryKey.OpenBaseKey(hive, view);
+                using var uninstall = root.OpenSubKey(uninstallPath, writable: false);
+                using var entry = uninstall?.OpenSubKey(appKeyName, writable: false);
+                if (entry is null) continue;
+
+                var displayName = entry.GetValue("DisplayName") as string;
+                var publisher = entry.GetValue("Publisher") as string;
+                if (!string.Equals(displayName, "Lunar", StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(publisher, "Lunar", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var uninstaller = ExtractLunarUninstallerPath(entry.GetValue("UninstallString") as string);
+                if (uninstaller is not null) found.Add(uninstaller);
+            }
+            catch (Exception ex)
+            {
+                LunarLog.Write($"Impossibile leggere una voce di disinstallazione Lunar ({hive}/{view}).", ex);
+            }
+        }
+
+        return found.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private static string? ExtractLunarUninstallerPath(string? uninstallCommand)
+    {
+        if (string.IsNullOrWhiteSpace(uninstallCommand)) return null;
+        var command = Environment.ExpandEnvironmentVariables(uninstallCommand.Trim());
+        string candidate;
+
+        if (command.StartsWith('"'))
+        {
+            var closingQuote = command.IndexOf('"', 1);
+            if (closingQuote <= 1) return null;
+            candidate = command[1..closingQuote];
+        }
+        else
+        {
+            var exeEnd = command.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            if (exeEnd < 0) return null;
+            candidate = command[..(exeEnd + 4)].Trim().Trim('"');
+        }
+
+        if (!Path.GetFileName(candidate).StartsWith("unins", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Path.GetExtension(candidate), ".exe", StringComparison.OrdinalIgnoreCase)
+            || !File.Exists(candidate))
+            return null;
+
+        return Path.GetFullPath(candidate);
+    }
+
+    private static string? FindExecutable(string name)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(directory, name);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
     }
 
     private async Task<bool> ConfirmAsync(string title, string message)
