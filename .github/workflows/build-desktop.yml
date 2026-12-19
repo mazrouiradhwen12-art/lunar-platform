@@ -4,6 +4,7 @@ run-name: Lunar v2 final build · ${{ github.event_name }} · ${{ github.ref }}
 on:
   push:
     branches: [ "rebuild/lunar-platform-v2" ]
+    tags: [ "v*" ]
     paths:
       - "desktop/**"
       - "installer/**"
@@ -150,6 +151,48 @@ jobs:
           path: artifacts/win-x64/
           if-no-files-found: error
           retention-days: 30
+
+
+  publish-release:
+    name: Publish signed-off GitHub release assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows setup artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Lunar-Setup-Windows-x64
+          path: release/windows
+      - name: Download Fedora and Nobara RPM artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Lunar-RPM-Fedora-Nobara-x86_64
+          path: release/linux
+      - name: Prepare release files and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release/dist
+          test -s release/windows/Lunar-Setup.exe
+          test -s release/windows/Lunar-Setup.exe.sha256
+          cp release/windows/Lunar-Setup.exe release/dist/
+          cp release/linux/*.rpm release/dist/
+          test -n "$(find release/dist -maxdepth 1 -name '*.rpm' -print -quit)"
+          (cd release/dist && sha256sum Lunar-Setup.exe *.rpm > SHA256SUMS && sha256sum --check SHA256SUMS)
+      - name: Publish release and attach verified packages
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Lunar ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release/dist/Lunar-Setup.exe
+            release/dist/*.rpm
+            release/dist/SHA256SUMS
 
   build-linux:
     name: Build Fedora and Nobara RPM
