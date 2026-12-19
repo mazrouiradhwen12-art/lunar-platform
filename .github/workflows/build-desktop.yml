@@ -198,16 +198,18 @@ jobs:
       - name: Determine Lunar version
         shell: pwsh
         run: |
-          function Resolve-LunarVersion([string]$refType, [string]$refName) {
-            if ($refType -ne "tag") { return "2.0.0" }
-            if ($refName -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
-              throw "Release tag must use vX.Y.Z."
+          function Resolve-LunarVersion([string]$refType, [string]$refName, [string]$projectVersion) {
+            if ($refType -eq "tag") {
+              if ($refName -notmatch '^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$') { throw "Release tag must use vX.Y.Z." }
+              return $refName.Substring(1)
             }
-            return $refName.Substring(1)
+            if ($projectVersion -notmatch '^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$') { throw "The project Version property must use X.Y.Z." }
+            return $projectVersion
           }
-          if ((Resolve-LunarVersion "tag" "v9.8.7") -ne "9.8.7") { throw "Tag version parsing failed" }
-          if ((Resolve-LunarVersion "branch" "rebuild/lunar-platform-v2") -ne "2.0.0") { throw "Branch version fallback failed" }
-          $version = Resolve-LunarVersion $env:GITHUB_REF_TYPE $env:GITHUB_REF_NAME
+          if ((Resolve-LunarVersion "tag" "v9.8.7" "1.0.0") -ne "9.8.7") { throw "Tag version parsing failed" }
+          if ((Resolve-LunarVersion "branch" "rebuild/lunar-platform-v2" "3.4.5") -ne "3.4.5") { throw "Project version fallback failed" }
+          $projectVersion = (dotnet msbuild desktop/Lunar.Desktop.csproj -getProperty:Version).Trim()
+          $version = Resolve-LunarVersion $env:GITHUB_REF_TYPE $env:GITHUB_REF_NAME $projectVersion
           "LUNAR_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Building Lunar version $version"
       - name: Check NuGet dependencies for known vulnerabilities
@@ -322,21 +324,19 @@ jobs:
         run: |
           set -euo pipefail
           resolve_lunar_version() {
-            local ref_type="$1"
-            local ref_name="$2"
-            if [[ "$ref_type" != "tag" ]]; then
-              printf '%s\n' "2.0.0"
+            local ref_type="$1" ref_name="$2" project_version="$3"
+            if [[ "$ref_type" == "tag" ]]; then
+              if [[ ! "$ref_name" =~ ^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$ ]]; then echo "Release tag must use vX.Y.Z: $ref_name" >&2; return 1; fi
+              printf '%s.%s.%s\\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
               return 0
             fi
-            if [[ ! "$ref_name" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              echo "Release tag must use vX.Y.Z: $ref_name" >&2
-              return 1
-            fi
-            printf '%s.%s.%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+            if [[ ! "$project_version" =~ ^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$ ]]; then echo "Project Version property must use X.Y.Z: $project_version" >&2; return 1; fi
+            printf '%s\\n' "$project_version"
           }
-          test "$(resolve_lunar_version tag v9.8.7)" = "9.8.7"
-          test "$(resolve_lunar_version branch rebuild/lunar-platform-v2)" = "2.0.0"
-          version="$(resolve_lunar_version "$GITHUB_REF_TYPE" "$GITHUB_REF_NAME")"
+          test "$(resolve_lunar_version tag v9.8.7 1.0.0)" = "9.8.7"
+          test "$(resolve_lunar_version branch rebuild/lunar-platform-v2 3.4.5)" = "3.4.5"
+          project_version="$(dotnet msbuild desktop/Lunar.Desktop.csproj -getProperty:Version | tail -n 1 | tr -d '\\r')"
+          version="$(resolve_lunar_version "$GITHUB_REF_TYPE" "$GITHUB_REF_NAME" "$project_version")"
           echo "LUNAR_VERSION=$version" >> "$GITHUB_ENV"
           echo "Building Lunar version $version"
       - name: Check NuGet dependencies for known vulnerabilities

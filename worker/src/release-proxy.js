@@ -158,6 +158,12 @@ function safeDownloadName(name) {
 
 async function streamReleaseAsset(request, env, asset, digest, context, isImage = false) {
   const range = request.headers.get("Range");
+  if (range && !/^bytes=\\d*-\\d*$/i.test(range.trim())) {
+    return new Response("Header Range non valido.", {
+      status: 400,
+      headers: { "Cache-Control": "private, no-store", "Content-Length": "0" }
+    });
+  }
   if (range && !validRangeHeader(range, asset.size)) {
     return rangeNotSatisfiable(asset.size);
   }

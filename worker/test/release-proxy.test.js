@@ -290,3 +290,23 @@ test("media proxy streams image assets even when GitHub does not provide an asse
     restoreFetch();
   }
 });
+
+
+test("release proxy returns 400 for malformed Range without fetching the asset", async () => {
+  let assetRequests = 0;
+  const restoreFetch = withFetch(async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/releases/latest")) return Response.json(latestRelease());
+    if (url.pathname.endsWith("/releases/assets/41")) assetRequests++;
+    throw new Error("Unexpected request: " + url.href);
+  });
+  try {
+    const response = await releaseDownload(
+      new Request("https://lunar.example/download/lunar/windows?sha256=" + digest, { headers: { Range: "bytes=not-a-range" } }),
+      env
+    );
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(assetRequests, 0);
+  } finally { restoreFetch(); }
+});
