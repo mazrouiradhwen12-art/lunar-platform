@@ -4,8 +4,10 @@ const DEFAULT_REPOSITORY = OWNER + "/" + REPO;
 
 function repositoryFor(env, kind = "lunar") {
   const value = kind === "apps" ? String(env.APPS_REPOSITORY || "") : String(env.GITHUB_REPOSITORY || DEFAULT_REPOSITORY);
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)) throw new Error("Repository GitHub non configurato.");
-  if (kind === "apps" && value === DEFAULT_REPOSITORY) throw new Error("Il repository applicazioni deve essere separato da lunar-platform.");
+  const allowed = kind === "apps"
+    ? ["mazrouiradhwen12-art/lunar-apps", "mazrouiradhwen12-art/lunar-apps-staging"]
+    : [DEFAULT_REPOSITORY];
+  if (!allowed.includes(value)) throw new Error("Repository GitHub non autorizzato per questo ambiente.");
   return value;
 }
 function apiFor(repository) { return "https://api.github.com/repos/" + repository; }
