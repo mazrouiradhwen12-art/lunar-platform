@@ -127,16 +127,6 @@ finally
 
 Console.WriteLine("Resumable package download tests passed.");
 
-sealed class DelegateHttpHandler(
-    Func<HttpRequestMessage, CancellationToken, Task<System.Net.Http.HttpResponseMessage>> send
-) : HttpMessageHandler
-{
-    protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken) => send(request, cancellationToken);
-}
-
-
 var serverErrorRejected = false;
 try
 {
@@ -173,3 +163,12 @@ using (var cancelled = new CancellationTokenSource())
     catch (OperationCanceledException) { timeoutRejected = true; }
 }
 Check(timeoutRejected, "A cancelled/timeout catalog read must be surfaced for cache fallback.");
+
+sealed class DelegateHttpHandler(
+    Func<HttpRequestMessage, CancellationToken, Task<System.Net.Http.HttpResponseMessage>> send
+) : HttpMessageHandler
+{
+    protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken) => send(request, cancellationToken);
+}
