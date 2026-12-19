@@ -165,10 +165,22 @@ test("Lunar downloads expose only release assets with valid SHA-256 digests", as
           digest: "sha256:" + "b".repeat(64)
         },
         {
+          name: "lunar-2.0.0-1.arm64.rpm",
+          browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/lunar-2.0.0-1.arm64.rpm",
+          size: 1500,
+          digest: "sha256:" + "c".repeat(64)
+        },
+        {
           name: "README.txt",
           browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/README.txt",
           size: 100,
-          digest: "sha256:" + "c".repeat(64)
+          digest: "sha256:" + "d".repeat(64)
+        },
+        {
+          name: "malformed.rpm",
+          browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/malformed.rpm",
+          size: 50,
+          digest: ""
         }
       ]
     });
@@ -182,6 +194,8 @@ test("Lunar downloads expose only release assets with valid SHA-256 digests", as
     assert.equal(data.windows.sha256, "a".repeat(64));
     assert.equal(data.rpm.name, "lunar-2.0.0-1.x86_64.rpm");
     assert.equal(data.rpm.sha256, "b".repeat(64));
+    assert.equal(data.rpm.name, "lunar-2.0.0-1.x86_64.rpm");
+    assert.equal(data.windows.name, "Lunar-Setup.exe");
   } finally {
     globalThis.fetch = originalFetch;
   }
