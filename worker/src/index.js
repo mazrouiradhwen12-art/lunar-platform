@@ -322,7 +322,7 @@ async function handleApi(request, env) {
     return json(JSON.parse(row.manifest_json));
   }
   if (path === "/api/downloads/lunar" && request.method === "GET") {
-    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
+    const repo = GH_OWNER + "/" + GH_REPO;
     const tag = env.LUNAR_RELEASE_TAG || "v2.0.0";
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^v?[0-9A-Za-z._-]+$/.test(tag)) {
       return json({ error: "Release di Lunar non configurata." }, 503);
@@ -490,8 +490,14 @@ async function handleApi(request, env) {
     if (file.size < 1 || file.size > maxBytes) {
       return json({ error: "Il file deve avere dimensione compresa tra 1 byte e 75 MB." }, 413);
     }
+    const magic = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    const isExe = /\\.exe$/i.test(fileName);
+    const validMagic = isExe
+      ? magic[0] === 0x4d && magic[1] === 0x5a
+      : magic[0] === 0xed && magic[1] === 0xab && magic[2] === 0xee && magic[3] === 0xdb;
+    if (!validMagic) return json({ error: isExe ? "Firma EXE MZ non valida." : "Firma RPM ED AB EE DB non valida." }, 400);
 
-    const apiBase = "https://api.github.com/repos/" + repo;
+    const apiBase = "https://api.github.com/repos/" + GH_OWNER + "/" + GH_REPO;
     const githubHeaders = {
       "Accept": "application/vnd.github+json",
       "Authorization": "Bearer " + env.GITHUB_TOKEN,
