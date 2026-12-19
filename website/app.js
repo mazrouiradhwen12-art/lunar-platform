@@ -267,6 +267,7 @@
   function createAppCard(app) {
     const card = document.createElement("article");
     card.className = "app-card";
+    applyAppPalette(card, app);
     const head = document.createElement("div");
     head.className = "app-card-head";
     head.append(createIcon(app));
@@ -361,6 +362,7 @@
     activeApp = app;
     const root = $("#appDetail");
     root.replaceChildren();
+    $("#detailModal .modal-card").dataset.palette = validPalette(app.graphics?.palette);
     const bannerUrl = safeHttpUrl(app.graphics?.banner || app.graphics?.cover || "");
     if (bannerUrl) {
       const banner = document.createElement("img");
@@ -588,6 +590,12 @@
     const g = app.graphics || {};
     for (const key of ["icon", "banner", "cover"]) setField(form, key, g[key]);
     setField(form, "screenshots", (g.screenshots || []).join("\n"));
+    setField(form, "palette", validPalette(g.palette));
+    $("#editorTitle").textContent = "Modifica applicazione";
+    $("#editorMode").textContent = "Modifica · " + (app.name || app.id);
+    resetAccordionState();
+    refreshMediaPreviews();
+    refreshPalettePreview();
     setField(form, "features", (app.features || []).join("\n"));
     setField(form, "requirements", (app.requirements || []).join("\n"));
     const c = app.compatibility || {};
@@ -618,8 +626,105 @@
     $("#appEditor").reset();
     setField($("#appEditor"), "id", "");
     $("#editorMessage").textContent = "";
+    $("#imageUploadMessage").textContent = "";
+    $("#editorTitle").textContent = "Nuova applicazione";
+    $("#editorMode").textContent = "Bozza nuova";
+    setField($("#appEditor"), "palette", "lunar");
+    resetAccordionState();
+    refreshMediaPreviews();
+    refreshPalettePreview();
     switchAdminTab("editor");
   }
+  function validPalette(value) {
+    const allowed = ["lunar", "ocean", "forest", "sunset", "violet", "graphite", "rose", "amber"];
+    return allowed.includes(value) ? value : "lunar";
+  }
+  function applyAppPalette(element, app) {
+    if (element) element.dataset.palette = validPalette(app?.graphics?.palette);
+  }
+  function resetAccordionState() {
+    $$(".editor-accordion").forEach((section, index) => { section.open = index === 0; });
+  }
+  $$(".editor-accordion").forEach(section => section.addEventListener("toggle", () => {
+    if (section.open) $$(".editor-accordion").forEach(other => { if (other !== section) other.open = false; });
+  }));
+  function refreshPalettePreview() {
+    const palette = validPalette($("#appPalette")?.value);
+    const preview = $("#palettePreview");
+    if (preview) preview.dataset.palette = palette;
+  }
+  $("#appPalette")?.addEventListener("change", refreshPalettePreview);
+  function refreshMediaPreviews() {
+    const form = $("#appEditor");
+    if (!form) return;
+    for (const [fieldName, previewId] of [["icon", "iconPreview"], ["banner", "bannerPreview"], ["cover", "coverPreview"]]) {
+      const field = form.elements.namedItem(fieldName);
+      const img = $("#" + previewId);
+      const url = safeHttpUrl(field?.value || "");
+      if (url) { img.src = url; img.hidden = false; }
+      else { img.removeAttribute("src"); img.hidden = true; }
+    }
+    const root = $("#screenshotPreviews");
+    if (root) {
+      root.replaceChildren();
+      lines(form.elements.namedItem("screenshots")?.value).slice(0,12).forEach(url => {
+        const safe = safeHttpUrl(url);
+        if (!safe) return;
+        const img = document.createElement("img");
+        img.src = safe; img.alt = "Anteprima screenshot"; img.loading = "lazy";
+        root.append(img);
+      });
+    }
+  }
+  $$("[data-media-url]").forEach(field => field.addEventListener("input", refreshMediaPreviews));
+  async function uploadMedia(input) {
+    const files = [...(input.files || [])];
+    if (!files.length) return;
+    const tag = $("#imageReleaseTag")?.value || "";
+    const status = $("#imageUploadMessage");
+    if (!tag) {
+      status.textContent = "Prima seleziona una Release GitHub nel menu “Release GitHub dove salvare le immagini”.";
+      input.value = "";
+      return;
+    }
+    const target = input.dataset.imageTarget;
+    input.disabled = true;
+    try {
+      for (const file of files) {
+        if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type) || !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
+          throw new Error("Formato non supportato: usa PNG, JPG, WEBP o GIF.");
+        }
+        if (file.size < 1 || file.size > 10 * 1024 * 1024) {
+          throw new Error("Ogni immagine deve pesare al massimo 10 MB.");
+        }
+        status.textContent = "Caricamento di " + file.name + " su GitHub…";
+        const payload = new FormData();
+        payload.set("tag", tag);
+        payload.set("file", file, file.name);
+        const result = await api("/admin/github/image", { method: "POST", body: payload });
+        const url = safeHttpUrl(result.asset?.url || "");
+        if (!url) throw new Error("GitHub non ha restituito un URL HTTPS valido.");
+        const form = $("#appEditor");
+        if (target === "screenshots") {
+          const field = form.elements.namedItem("screenshots");
+          field.value = [...lines(field.value), url].slice(0,12).join("\n");
+        } else {
+          setField(form, target, url);
+        }
+        refreshMediaPreviews();
+        status.textContent = "Caricata: " + file.name;
+      }
+      toast(files.length === 1 ? "Immagine caricata e collegata." : "Immagini caricate e collegate.");
+    } catch (error) {
+      status.textContent = error.message || "Caricamento immagine non riuscito.";
+    } finally {
+      input.disabled = false;
+      input.value = "";
+    }
+  }
+  $$("[data-image-upload]").forEach(input => input.addEventListener("change", () => uploadMedia(input)));
+  $("#refreshImageReleases")?.addEventListener("click", loadGithubReleases);
+
   function lines(value) { return String(value || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean); }
   function csv(value) { return String(value || "").split(",").map(x => x.trim()).filter(Boolean); }
   function parseTroubleshooting(value) {
@@ -633,7 +738,11 @@
   function manifestFromForm(form) {
     const data = new FormData(form);
     const get = name => String(data.get(name) || "").trim();
-    const bool = name => data.has(name);
+    const bool = name => {
+      const field = form.elements.namedItem(name);
+      if (field?.type === "checkbox") return Boolean(field.checked);
+      return get(name) === "true";
+    };
     const pkg = prefix => ({
       url: get(prefix + "Url"), fileName: get(prefix + "File"), size: get(prefix + "Size"),
       sha256: get(prefix + "Sha").toLowerCase(), releaseUrl: get(prefix + "Release"),
@@ -650,7 +759,7 @@
       id, name: get("name"), version: get("version"), developer: get("developer"), category: get("category"),
       title: get("title"), subtitle: get("subtitle"), shortDescription: get("shortDescription"), description: get("description"),
       features: lines(get("features")), requirements: lines(get("requirements")),
-      graphics: { icon: get("icon"), banner: get("banner"), cover: get("cover"), screenshots: lines(get("screenshots")) },
+      graphics: { icon: get("icon"), banner: get("banner"), cover: get("cover"), screenshots: lines(get("screenshots")).slice(0,12), palette: validPalette(get("palette")) },
       compatibility: { windows: os("windows", true), fedora: os("fedora", false), nobara: os("nobara", false) },
       packages: { windows: pkg("windows"), rpm: pkg("rpm") },
       guides: {
@@ -723,6 +832,13 @@
     root.textContent = "Caricamento release GitHub…";
     try {
       const data = await api("/admin/github/releases");
+      const imageTag = $("#imageReleaseTag");
+      if (imageTag) {
+        const previousTag = imageTag.value;
+        imageTag.replaceChildren(new Option("Seleziona una release…", ""));
+        (data.releases || []).forEach(release => imageTag.add(new Option(release.tag + (release.name ? " · " + release.name : ""), release.tag)));
+        if ((data.releases || []).some(release => release.tag === previousTag)) imageTag.value = previousTag;
+      }
       root.replaceChildren();
       if (!data.releases?.length) { root.textContent = "Nessuna release trovata."; return; }
       data.releases.forEach(release => {
@@ -733,9 +849,17 @@
         (release.assets || []).forEach(asset => {
           const btn = document.createElement("button"); btn.type = "button"; btn.textContent = asset.name + " · " + formatBytes(asset.size);
           btn.addEventListener("click", () => {
-            // Keep the editor contents so Windows and RPM assets can be selected in sequence.
+            // Keep editor content so platform files and images can be attached without resetting the form.
             switchAdminTab("editor");
             const form = $("#appEditor");
+            if (/\.(png|jpe?g|webp|gif)$/i.test(asset.name)) {
+              const target = $("#mediaAssetTarget")?.value || "icon";
+              if (target === "screenshots") setField(form, "screenshots", [...lines(form.elements.namedItem("screenshots").value), asset.url].slice(0,12).join("\n"));
+              else setField(form, target, asset.url);
+              refreshMediaPreviews();
+              toast("Immagine collegata: " + target + ".");
+              return;
+            }
             setField(form, "version", release.tag.replace(/^v/i, ""));
             setField(form, "changelog", "Release GitHub: " + release.url);
             if (/\.exe$/i.test(asset.name)) {
