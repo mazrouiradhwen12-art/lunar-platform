@@ -267,7 +267,7 @@ test("media proxy streams image assets even when GitHub does not provide an asse
   const restoreFetch = withFetch(async (input, init = {}) => {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/releases/tags/lunar-media")) {
-      assert.equal(new Headers(init.headers).get("Authorization"), null);
+      assert.equal(new Headers(init.headers).get("Authorization"), "Bearer test-only-read-token");
       return Response.json({
         tag_name: "lunar-media",
         assets: [{
