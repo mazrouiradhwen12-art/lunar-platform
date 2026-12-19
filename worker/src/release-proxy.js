@@ -380,7 +380,7 @@ export async function releaseDownload(request, env, context) {
       return new Response("Asset release non consentito.", { status: 400 });
     }
 
-    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag), repository);
+    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag));
     const asset = findAsset(release, fileName);
     const digest = asset ? releaseDigest(asset) : "";
     if (!asset || !digest) return new Response("Asset o digest GitHub non disponibile.", { status: 404 });
@@ -402,7 +402,7 @@ export async function releaseDownload(request, env, context) {
       return new Response("Nome immagine non consentito.", { status: 400 });
     }
 
-    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag));
+    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag), repository);
     const asset = findAsset(release, fileName);
     // Image previews are not executable packages; GitHub digest is optional for media assets.
     // Use the immutable GitHub asset ID as the cache identity when a legacy image has no digest.
