@@ -122,16 +122,15 @@
   }
   function renderRoute() {
     const route = currentRoute();
-    const publicRoutes = ["home", "presentazione", "download", "installazione", "supporto", "store", "system"];
+    const publicRoutes = ["home", "presentazione", "download", "installazione", "supporto", "system"];
     const active = publicRoutes.includes(route) ? route : route === "admin" ? "admin" : "home";
     $$(".page").forEach(el => el.classList.toggle("active", el.dataset.page === active));
     $$(".main-nav a").forEach(el => el.classList.toggle("active", el.dataset.route === active));
     $("#mobileNav")?.setAttribute("hidden", "");
     $("#mobileMenu")?.setAttribute("aria-expanded", "false");
     if (active === "admin") checkAdminSession();
-    if (active === "store") loadCatalog();
     if (active === "system") renderSystemInfo();
-    document.title = active === "admin" ? "Lunar — Amministrazione" : active === "store" ? "Lunar — Software Store" : "Lunar — " + (active === "home" ? "Il tuo software, in un solo posto" : active);
+    document.title = active === "admin" ? "Lunar — Amministrazione" : "Lunar — " + (active === "home" ? "Il tuo software, in un solo posto" : active);
   }
   window.addEventListener("hashchange", renderRoute);
   $("#mobileMenu")?.addEventListener("click", () => {
