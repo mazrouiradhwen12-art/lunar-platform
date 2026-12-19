@@ -713,8 +713,10 @@ async function handleApi(request, env) {
     }
     const manifest = normalizeManifest(body, id);
     if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
-    const availabilityError = platformAvailabilityError(manifest);
-    if (availabilityError) return json({ error: availabilityError }, 400);
+    if (manifest.status === "published") {
+      const availabilityError = platformAvailabilityError(manifest);
+      if (availabilityError) return json({ error: availabilityError }, 400);
+    }
     if (manifest.status === "published") {
       const windowsReady = manifest.compatibility.windows.available === true
         && Boolean(manifest.packages.windows.url)
@@ -747,8 +749,10 @@ async function handleApi(request, env) {
     const manifest = normalizeManifest(body, id);
     if (!manifest.name || !manifest.version || !manifest.category || !manifest.description) return json({ error: "Completa nome, versione, categoria e descrizione." }, 400);
     if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
-    const availabilityError = platformAvailabilityError(manifest);
-    if (availabilityError) return json({ error: availabilityError }, 400);
+    if (manifest.status === "published") {
+      const availabilityError = platformAvailabilityError(manifest);
+      if (availabilityError) return json({ error: availabilityError }, 400);
+    }
     if (manifest.status === "published") {
       const windowsReady = manifest.compatibility.windows.available === true
         && Boolean(manifest.packages.windows.url)
