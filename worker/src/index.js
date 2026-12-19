@@ -133,7 +133,8 @@ function normalizeManifest(input, id) {
       icon: safeText(graphics.icon, 1000),
       banner: safeText(graphics.banner, 1000),
       cover: safeText(graphics.cover, 1000),
-      screenshots: safeArray(graphics.screenshots, 12).map(v => safeText(v, 1000))
+      screenshots: safeArray(graphics.screenshots, 12).map(v => safeText(v, 1000)),
+      palette: ["lunar", "ocean", "forest", "sunset", "violet", "graphite", "rose", "amber"].includes(safeText(graphics.palette, 24)) ? safeText(graphics.palette, 24) : "lunar"
     },
     compatibility: {
       windows: cleanCompatibility(compatibility.windows),
@@ -437,6 +438,73 @@ async function handleApi(request, env) {
         sha256: String(asset.digest || "").replace(/^sha256:/i, "") || sha256,
         contentType: asset.content_type || file.type || "application/octet-stream"
       }
+    });
+  }
+  if (path === "/api/admin/github/image" && request.method === "POST") {
+    if (!env.GITHUB_TOKEN) {
+      return json({ error: "Caricamento immagini non configurato. Aggiungi al Worker il secret GITHUB_TOKEN con permesso Contents: Read and write." }, 503);
+    }
+    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
+    let form;
+    try { form = await request.formData(); }
+    catch { return json({ error: "Modulo di caricamento non valido." }, 400); }
+    const file = form.get("file");
+    const tag = safeText(form.get("tag"), 90);
+    const maxBytes = 10 * 1024 * 1024;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
+      return json({ error: "Seleziona il tag di una Release GitHub esistente." }, 400);
+    }
+    if (!file || typeof file.arrayBuffer !== "function" || typeof file.size !== "number" || !file.name) {
+      return json({ error: "Seleziona un'immagine dal computer." }, 400);
+    }
+    const extension = String(file.name).match(/\.([A-Za-z0-9]+)$/)?.[1]?.toLowerCase() || "";
+    const mimeByExtension = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+    const acceptedMime = mimeByExtension[extension];
+    if (!acceptedMime || (file.type && file.type.toLowerCase() !== acceptedMime)) {
+      return json({ error: "Formato immagine non supportato. Usa PNG, JPG, WEBP o GIF; SVG non è ammesso." }, 400);
+    }
+    if (file.size < 1 || file.size > maxBytes) {
+      return json({ error: "Ogni immagine deve pesare da 1 byte a 10 MB." }, 413);
+    }
+    const safeOriginal = String(file.name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || ("image." + extension);
+    const fileName = crypto.randomUUID() + "-" + safeOriginal;
+    const apiBase = "https://api.github.com/repos/" + repo;
+    const githubHeaders = {
+      "Accept": "application/vnd.github+json",
+      "Authorization": "Bearer " + env.GITHUB_TOKEN,
+      "User-Agent": "Lunar-Admin",
+      "X-GitHub-Api-Version": "2022-11-28"
+    };
+    const releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers: githubHeaders });
+    if (releaseResponse.status === 404) return json({ error: "La Release GitHub selezionata non esiste. Creala prima e riprova." }, 404);
+    if (!releaseResponse.ok) return json({ error: "Impossibile leggere la Release GitHub.", status: releaseResponse.status }, 502);
+    const release = await releaseResponse.json();
+    const uploadBase = String(release.upload_url || "").replace(/\{\?name,label\}$/, "");
+    let uploadUrl;
+    try {
+      uploadUrl = new URL(uploadBase);
+      if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "uploads.github.com") throw new Error("host non consentito");
+    } catch {
+      return json({ error: "URL di caricamento GitHub non valido." }, 502);
+    }
+    uploadUrl.searchParams.set("name", fileName);
+    const bytes = await file.arrayBuffer();
+    const uploadResponse = await fetch(uploadUrl.toString(), {
+      method: "POST",
+      headers: { ...githubHeaders, "Content-Type": acceptedMime },
+      body: bytes
+    });
+    if (uploadResponse.status === 422) return json({ error: "GitHub ha rifiutato il file. Riprova con un altro nome." }, 409);
+    if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato l'immagine.", status: uploadResponse.status }, 502);
+    const asset = await uploadResponse.json();
+    const assetUrl = String(asset.browser_download_url || "");
+    if (!assetUrl.startsWith("https://github.com/")) return json({ error: "GitHub non ha restituito un URL pubblico HTTPS valido." }, 502);
+    return json({
+      ok: true,
+      release: { tag: release.tag_name, url: release.html_url },
+      asset: { name: asset.name || fileName, url: assetUrl, size: asset.size ?? file.size, contentType: asset.content_type || acceptedMime }
     });
   }
   if (path === "/api/admin/github/releases" && request.method === "GET") {
