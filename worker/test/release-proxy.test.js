@@ -356,7 +356,7 @@ test("download counts include full requests and byte-zero ranges but exclude res
         headers: {
           "Content-Type": "application/octet-stream",
           "Content-Length": "10",
-          ...(range ? { "Content-Range": range.replace("bytes=", "bytes/") + "/100" } : {})
+          ...(range ? { "Content-Range": range.replace("bytes=", "bytes ") + "/100" } : {})
         }
       });
     }
