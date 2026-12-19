@@ -451,28 +451,3 @@ jobs:
             release/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
- release/rpm-file-list.txt; then
-              echo "Windows-only managed assembly unexpectedly included in RPM"
-              exit 1
-            fi
-            echo "Installing the freshly built RPM and resolving dependencies inside Fedora 44"
-            dnf -y install release/*.rpm
-            test "$(lunar --version)" = "Lunar $LUNAR_VERSION"
-            echo "Installed Lunar version command passed: $(lunar --version)"
-            rpm_version="$(rpm -qp --qf "%{VERSION}" release/*.rpm)"
-            test "$rpm_version" = "$LUNAR_VERSION"
-            rpm -qp --qf "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}" release/*.rpm
-            rpm -qpl release/*.rpm > release/rpm-file-list.txt
-            grep -Fxq "/usr/share/applications/lunar.desktop" release/rpm-file-list.txt
-            grep -Fxq "/opt/lunar/Lunar" release/rpm-file-list.txt
-          '
-          (cd release && sha256sum *.rpm > SHA256SUMS && sha256sum --check SHA256SUMS)
-      - name: Upload RPM
-        uses: actions/upload-artifact@v4
-        with:
-          name: Lunar-RPM-Fedora-Nobara-x86_64
-          path: |
-            release/*.rpm
-            release/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 30
