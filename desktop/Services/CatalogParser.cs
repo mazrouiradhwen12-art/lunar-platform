@@ -11,6 +11,15 @@ public static class CatalogParser
         Converters = { new LenientLongConverter(), new LenientStringListConverter() }
     };
 
+    public static async Task<CatalogResponse> ParseResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken = default)
+    {
+        response.EnsureSuccessStatusCode();
+        var payload = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(payload))
+            throw new JsonException("Il server ha restituito una risposta vuota.");
+        return Parse(payload);
+    }
+
     public static CatalogResponse Parse(string json)
     {
         using var document = JsonDocument.Parse(json);
