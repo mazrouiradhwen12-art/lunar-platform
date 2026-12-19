@@ -75,6 +75,8 @@ jobs:
           assert.ok(app.includes("showReleaseStatus"));
           assert.ok(app.includes("Keep the editor contents so Windows and RPM assets can be selected in sequence"));
           assert.ok(html.includes('id="releaseUploadForm"'));
+          assert.match(html, /<input name="version" required[^>]*pattern="/, "Version field must validate SemVer before submission");
+          assert.match(html, /<textarea name="shortDescription" required/, "Short description must be mandatory in the admin form");
           assert.ok(app.includes("/admin/github/upload"));
           assert.ok(worker.includes("/api/admin/github/upload"));
           assert.ok(worker.includes("/api/admin/github/image"));

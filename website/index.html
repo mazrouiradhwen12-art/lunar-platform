@@ -127,13 +127,13 @@ wine --version</code></pre><p class="guide-links"><a href="https://packages.fedo
                 <div class="accordion-content">
                   <div class="form-grid">
                     <label>Nome applicazione *<input name="name" required maxlength="120" placeholder="Es. Blender"></label>
-                    <label>Versione *<input name="version" required maxlength="50" placeholder="Es. 4.5.0"></label>
+                    <label>Versione *<input name="version" required pattern="(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?" title="Usa SemVer, ad esempio 1.2.3." maxlength="50" placeholder="Es. 4.5.0"></label>
                     <label>Sviluppatore<input name="developer" maxlength="120" placeholder="Nome del team o autore"></label>
                     <label>Categoria *<select name="category" required><option value="">Scegli una categoria</option><option>Produttività</option><option>Giochi</option><option>Grafica e design</option><option>Multimedia</option><option>Internet</option><option>Sviluppo</option><option>Sistema</option><option>Sicurezza</option><option>Istruzione</option><option>Utility</option><option>Altro</option></select></label>
                     <label>Titolo promozionale<input name="title" maxlength="160" placeholder="Titolo mostrato nella scheda"></label>
                     <label>Sottotitolo<input name="subtitle" maxlength="180" placeholder="Una frase breve"></label>
                   </div>
-                  <label>Descrizione breve<textarea name="shortDescription" rows="2" maxlength="500" placeholder="Una riga per presentare l'app nello Store"></textarea></label>
+                  <label>Descrizione breve *<textarea name="shortDescription" required rows="2" maxlength="500" placeholder="Una riga per presentare l'app nello Store"></textarea></label>
                   <label>Descrizione completa *<textarea name="description" rows="4" required maxlength="8000" placeholder="Spiega cosa fa l'applicazione e a chi è utile…"></textarea></label>
                   <div class="form-grid">
                     <label>Funzionalità principali <span class="field-hint">Una per riga</span><textarea name="features" rows="3" placeholder="Modifica immagini&#10;Esporta progetti"></textarea></label>
