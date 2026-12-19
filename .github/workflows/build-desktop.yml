@@ -219,6 +219,27 @@ jobs:
           console.log("Production and isolated staging Wrangler configs are valid");
           NODE
 
+      - name: Validate staging provisioning helper
+        run: |
+          bash -n worker/prepare-staging-d1.sh
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const setup = fs.readFileSync("worker/prepare-staging-d1.sh", "utf8");
+          const guide = fs.readFileSync("worker/STAGING.md", "utf8");
+          assert.ok(setup.includes("lunar-staging-db"));
+          assert.ok(setup.includes("wrangler.staging.jsonc"));
+          assert.ok(setup.includes("--jurisdiction eu"));
+          assert.ok(setup.includes("wrangler d1 list --json"));
+          assert.ok(!/wrangler[^\\n]*\\sdeploy/.test(setup), "D1 helper must never deploy a Worker");
+          assert.ok(!/d1 migrations apply|secret put/i.test(setup), "D1 helper must not apply migrations or write secrets");
+          assert.ok(guide.includes("npm run db:apply:staging"));
+          assert.ok(guide.includes("npm run deploy:staging"));
+          assert.ok(guide.includes("GITHUB_READ_TOKEN"));
+          assert.ok(guide.includes("lunar-apps-staging"));
+          console.log("Staging setup helper and runbook safety checks OK");
+          NODE
+
       - name: Bundle Cloudflare Worker in dry-run mode
         working-directory: worker
         run: npx --yes wrangler@4.158.0 deploy --dry-run --outdir ../artifacts/worker

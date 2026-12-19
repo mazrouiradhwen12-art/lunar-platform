@@ -23,7 +23,7 @@ La branch `rebuild/lunar-platform-v2` resta la base di integrazione del progetto
 
 Le route pubbliche del sito sono Home, Presentazione, Download, Installazione e Supporto. Il catalogo software installabile è nell'app desktop. Il pannello amministrativo è raggiungibile da `/?admin`; il percorso non sostituisce l'autenticazione del Worker.
 
-## Sviluppo locale
+La preparazione, la separazione delle risorse e i test live dell'ambiente Cloudflare isolato sono documentati in [`worker/STAGING.md`](worker/STAGING.md). Lo script `worker/prepare-staging-d1.sh` prepara soltanto il D1 staging e aggiorna la relativa configurazione locale: non esegue migrazioni né deploy.\n\n## Sviluppo locale
 
 Richiede .NET 10 SDK e Node.js 24.
 
