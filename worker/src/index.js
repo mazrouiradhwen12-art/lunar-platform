@@ -831,8 +831,9 @@ async function handleApi(request, env) {
     return json({ ok: true, release: { tag: release.tag_name, url: release.html_url }, asset: { id: Number(asset.id), name: asset.name || storedName, url: assetUrl, size: asset.size ?? size, contentType: asset.content_type || acceptedMime } });
   }
   if (path === "/api/admin/github/releases" && request.method === "GET") {
-    const repo = String(env.APPS_REPOSITORY || "");
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
+    let repo;
+    try { repo = appRepositoryForUpload(env); }
+    catch (error) { return json({ error: error.message }, 503); }
     const headers = { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Admin" };
     if (env.GITHUB_READ_TOKEN) headers.Authorization = "Bearer " + env.GITHUB_READ_TOKEN;
     const response = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=30", { headers });
