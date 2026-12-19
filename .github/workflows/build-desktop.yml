@@ -127,7 +127,8 @@ jobs:
           const updater = fs.readFileSync("desktop/Services/LunarSelfUpdater.cs", "utf8");
           const installer = fs.readFileSync("desktop/Services/PackageInstaller.cs", "utf8");
           const main = fs.readFileSync("desktop/MainWindow.cs", "utf8");
-          assert.ok(updater.includes("/api/downloads/lunar"), "Self-update metadata must come from the Worker");
+          assert.ok(updater.includes('WorkerApiConfiguration.Endpoint("api/downloads/lunar")'), "Self-update metadata must use the configured Worker endpoint");
+          assert.ok(updater.includes("Http.GetAsync(MetadataUri"), "Self-update metadata must be fetched through the configured Worker URI");
           assert.ok(!/api\.github\.com|github\.com/i.test(updater), "The Avalonia updater must not contain GitHub URLs");
           const desktopSources = ["desktop/MainWindow.cs", "desktop/Services/PackageInstaller.cs", "desktop/Services/WorkerApiConfiguration.cs"];
           for (const path of desktopSources) {
