@@ -65,3 +65,40 @@ foreach (var malformed in new[] { "", "   ", "{ \"apps\": [" })
 }
 
 Console.WriteLine("Tolerant catalog parsing tests passed.");
+
+var serverErrorRejected = false;
+try
+{
+    using var failedResponse = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError)
+    {
+        Content = new System.Net.Http.StringContent("{\"apps\":[]}")
+    };
+    _ = await CatalogParser.ParseResponseAsync(failedResponse);
+}
+catch (System.Net.Http.HttpRequestException) { serverErrorRejected = true; }
+Check(serverErrorRejected, "HTTP 500 must be surfaced for cache fallback.");
+
+var emptyResponseRejected = false;
+try
+{
+    using var emptyResponse = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new System.Net.Http.StringContent("")
+    };
+    _ = await CatalogParser.ParseResponseAsync(emptyResponse);
+}
+catch (System.Text.Json.JsonException) { emptyResponseRejected = true; }
+Check(emptyResponseRejected, "An empty HTTP response must be rejected for cache fallback.");
+
+var timeoutRejected = false;
+using (var okResponse = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+{
+    Content = new System.Net.Http.StringContent("{\"apps\":[]}")
+})
+using (var cancelled = new CancellationTokenSource())
+{
+    cancelled.Cancel();
+    try { _ = await CatalogParser.ParseResponseAsync(okResponse, cancelled.Token); }
+    catch (OperationCanceledException) { timeoutRejected = true; }
+}
+Check(timeoutRejected, "A cancelled/timeout catalog read must be surfaced for cache fallback.");
