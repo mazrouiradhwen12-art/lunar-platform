@@ -221,10 +221,74 @@
       const data = await api("/admin/apps");
       adminApps = Array.isArray(data.apps) ? data.apps : [];
       renderAdminApps();
+      await loadFileDashboard();
     } catch (error) {
       toast(error.message);
     }
   }
+  async function loadFileDashboard() {
+    const root = $("#fileDashboardList");
+    if (!root) return;
+    root.textContent = "Caricamento archivio…";
+    try {
+      const data = await api("/admin/files");
+      root.replaceChildren();
+      const files = Array.isArray(data.files) ? data.files : [];
+      if (!files.length) {
+        root.textContent = "Nessun file caricato tramite il nuovo archivio Lunar.";
+        return;
+      }
+      files.forEach(file => {
+        const card = document.createElement("article");
+        card.className = "release-item";
+        const title = document.createElement("h3");
+        title.textContent = file.file_name || "File senza nome";
+        const details = document.createElement("p");
+        details.textContent = [
+          file.file_kind,
+          file.platform || "media",
+          file.app_id ? "app " + file.app_id : "",
+          formatBytes(Number(file.size_bytes)),
+          Number(file.download_count || 0) + " download",
+          file.last_downloaded_at ? "ultimo " + new Date(file.last_downloaded_at).toLocaleString("it-IT") : "mai scaricato",
+          file.status
+        ].filter(Boolean).join(" · ");
+        card.append(title, details);
+        if (file.reconciliation_error) {
+          const warning = document.createElement("p");
+          warning.className = "form-message";
+          warning.textContent = "Da riconciliare: " + file.reconciliation_error;
+          card.append(warning);
+        }
+        const actions = document.createElement("div");
+        actions.className = "admin-actions";
+        const remove = document.createElement("button");
+        remove.className = "danger";
+        remove.type = "button";
+        remove.textContent = file.status === "reconciliation" ? "Riprova eliminazione" : "Elimina file";
+        remove.addEventListener("click", async () => {
+          if (!confirm("Eliminare " + file.file_name + " dal repository GitHub?")) return;
+          remove.disabled = true;
+          try {
+            await api("/admin/files/" + encodeURIComponent(file.id), { method: "DELETE" });
+            await loadFileDashboard();
+            toast("Archivio aggiornato.");
+          } catch (error) {
+            toast(error.message);
+            remove.disabled = false;
+            await loadFileDashboard();
+          }
+        });
+        actions.append(remove);
+        card.append(actions);
+        root.append(card);
+      });
+    } catch (error) {
+      root.textContent = error.message || "Archivio non disponibile.";
+    }
+  }
+  $("#loadFiles")?.addEventListener("click", loadFileDashboard);
+
   function renderAdminApps() {
     const list = $("#adminAppList");
     list.replaceChildren();
