@@ -474,14 +474,12 @@
       await api(endpoint, { method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(manifest) });
       message.textContent = "Applicazione salvata correttamente.";
       await loadAdminApps();
-      const publicChanged = await fetch(API + "/catalog", { cache: "no-store" });
-      if (publicChanged.ok) { const data = await publicChanged.json(); apps = data.apps || []; }
       toast("Catalogo aggiornato.");
       switchAdminTab("apps");
     } catch (error) { message.textContent = error.message; }
   });
   async function archiveApp(app) {
-    if (!confirm("Archiviare " + app.name + "? Non verrà più mostrata nello Store pubblico.")) return;
+    if (!confirm("Archiviare " + app.name + "? Non sarà più visibile nel catalogo pubblico.")) return;
     try {
       await api("/admin/apps/" + encodeURIComponent(app.id), { method: "DELETE" });
       await loadAdminApps(); toast("Applicazione archiviata.");
