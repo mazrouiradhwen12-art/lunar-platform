@@ -5,8 +5,40 @@ namespace Lunar.Desktop.Services;
 
 public sealed class PackageInstaller
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5) };
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(5) };
     private const long MaximumPackageBytes = 1_500_000_000;
+
+    public static bool IsWorkerPackageUrl(string value, string routePlatform, string sha256)
+    {
+        if (routePlatform is not ("windows" or "rpm")
+            || sha256 is not { Length: 64 }
+            || !sha256.All(Uri.IsHexDigit)
+            || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !WorkerApiConfiguration.IsConfiguredWorkerUri(uri))
+            return false;
+
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var lunarSelfUpdate = segments.Length == 3
+            && segments[0] == "download"
+            && segments[1] == "lunar"
+            && segments[2] == routePlatform;
+        var catalogPackage = segments.Length == 4
+            && segments[0] == "download"
+            && segments[1] == "apps"
+            && segments[3] == routePlatform
+            && !string.IsNullOrEmpty(segments[2])
+            && segments[2] is not ("." or "..")
+            && !segments[2].Contains("..")
+            && segments[2].All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-');
+        if (!lunarSelfUpdate && !catalogPackage)
+            return false;
+
+        return string.Equals(
+            uri.Query,
+            "?sha256=" + sha256.ToLowerInvariant(),
+            StringComparison.Ordinal);
+    }
 
     public async Task<string> DownloadAndVerifyAsync(
         PackageInfo package,
@@ -29,6 +61,12 @@ public sealed class PackageInstaller
             || requestedName.Any(char.IsControl))
             throw new InvalidOperationException("Nome del file non valido o contenente un percorso.");
 
+        var routePlatform = requestedName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? "windows"
+            : requestedName.EndsWith(".rpm", StringComparison.OrdinalIgnoreCase) ? "rpm" : "";
+        if (!IsWorkerPackageUrl(package.Url, routePlatform, package.Sha256))
+            throw new InvalidOperationException("Il pacchetto non proviene dal proxy download ufficiale di Lunar.");
+
         var fileName = requestedName;
         var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Lunar");
         Directory.CreateDirectory(downloads);
@@ -46,8 +84,9 @@ public sealed class PackageInstaller
             using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps)
-                throw new InvalidOperationException("Il server ha reindirizzato il download a un indirizzo non HTTPS.");
+            if (response.RequestMessage?.RequestUri is not Uri finalUri
+                || !IsWorkerPackageUrl(finalUri.ToString(), routePlatform, package.Sha256))
+                throw new InvalidOperationException("Il proxy Lunar ha reindirizzato il download fuori dal percorso ufficiale.");
             if (response.Content.Headers.ContentLength is long length && length > MaximumPackageBytes)
                 throw new InvalidOperationException("Il pacchetto supera il limite di dimensione consentito.");
 
@@ -87,6 +126,40 @@ public sealed class PackageInstaller
             try { if (File.Exists(partialPath)) File.Delete(partialPath); } catch { }
             throw;
         }
+    }
+
+    public Process StartSelfUpdate(string downloadedFile, string selectedPlatform)
+    {
+        if (!File.Exists(downloadedFile))
+            throw new FileNotFoundException("Il pacchetto Lunar scaricato non è più presente.", downloadedFile);
+
+        if (OperatingSystem.IsWindows() && selectedPlatform == "windows"
+            && downloadedFile.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return Process.Start(new ProcessStartInfo
+            {
+                FileName = downloadedFile,
+                UseShellExecute = true
+            }) ?? throw new InvalidOperationException("Non è stato possibile avviare il setup di aggiornamento Lunar.");
+        }
+
+        if (OperatingSystem.IsLinux() && selectedPlatform == "rpm"
+            && downloadedFile.EndsWith(".rpm", StringComparison.OrdinalIgnoreCase))
+        {
+            var pkexec = FindExecutable("pkexec")
+                ?? throw new InvalidOperationException("pkexec non è disponibile. Il pacchetto è verificato e si trova in Download/Lunar; installalo con il gestore software.");
+            var dnf = FindExecutable("dnf")
+                ?? throw new InvalidOperationException("dnf non è disponibile su questo sistema. Il pacchetto è verificato e si trova in Download/Lunar.");
+            var start = new ProcessStartInfo { FileName = pkexec, UseShellExecute = false };
+            start.ArgumentList.Add(dnf);
+            start.ArgumentList.Add("install");
+            start.ArgumentList.Add("--assumeyes");
+            start.ArgumentList.Add(downloadedFile);
+            return Process.Start(start)
+                ?? throw new InvalidOperationException("Non è stato possibile avviare l'aggiornamento RPM.");
+        }
+
+        throw new InvalidOperationException("Il pacchetto Lunar non è compatibile con il sistema operativo corrente.");
     }
 
     public async Task<string> InstallAsync(string downloadedFile, string selectedPlatform, CancellationToken cancellationToken = default)

@@ -1,23 +1,33 @@
-# Lunar Platform — rebuild v2
+# Lunar Platform — desktop Store e sito di gestione
 
-Lunar è un Software Center desktop con catalogo centrale e sito amministrativo. Il client non è una WebView e non apre il sito come schermata principale.
+Lunar è un Software Center desktop nativo. Il client Avalonia consulta il catalogo pubblicato nel Worker/D1, mostra le applicazioni installabili e scarica i pacchetti tramite il proxy del Worker. Il sito contiene presentazione, download, guide e pannello amministrativo; non è la schermata Store del client desktop.
+
+## Stato del repository
+
+- Branch di lavoro: `fix/lunar-audit`.
+- Pull request: [#2 — fix/lunar-audit](https://github.com/mazrouiradhwen12-art/lunar-platform/pull/2).
+- Base della PR: `rebuild/lunar-platform-v2`.
+- `main` non è stato modificato.
+- Nessun deploy Cloudflare, tag stabile o pubblicazione di release è stato eseguito durante questo audit.
+
+La branch `rebuild/lunar-platform-v2` resta la base di integrazione del progetto desktop v2. Le correzioni dell'audit sono raccolte nella PR #2.
 
 ## Componenti
 
-- `desktop/`: applicazione desktop Avalonia per Windows e Fedora/Nobara.
+- `desktop/`: client Avalonia per Windows x64 e Fedora/Nobara x86_64.
 - `installer/Lunar.iss`: setup Windows creato con Inno Setup.
-- `desktop/packaging/`: definizione RPM, launcher menu e icona Linux.
-- `worker/`: API Cloudflare Workers, sessioni amministrative e accesso a D1/GitHub Releases.
-- `website/`: sito pubblico, Store web e pannello amministrativo.
-- `.github/workflows/build-desktop.yml`: controlli web/API/SQL, test di regressione Worker, controlli Store e download, build Windows/RPM e pubblicazione automatica delle release sui tag versione.
+- `desktop/packaging/`: specifica RPM, icona e voce del menu Linux.
+- `worker/`: API Cloudflare Worker, autenticazione amministrativa, catalogo D1 e proxy per asset GitHub Releases.
+- `website/`: pagine pubbliche e pannello amministrativo.
+- `.github/workflows/build-desktop.yml`: controlli, test Worker, dry-run Worker e build Windows/RPM. La pubblicazione della release è separata e si attiva solo sui tag `v*`.
 
-La versione Windows 1.2.0 e il tag originale restano intatti su `main`. Lo sviluppo v2 si trova nella branch `rebuild/lunar-platform-v2` e nella pull request draft #1.
+Le route pubbliche del sito sono Home, Presentazione, Download, Installazione e Supporto. Il catalogo software installabile è nell'app desktop. Il pannello amministrativo è raggiungibile da `/?admin`; il percorso non sostituisce l'autenticazione del Worker.
 
-## Sviluppo locale
+La preparazione, la separazione delle risorse e i test live dell'ambiente Cloudflare isolato sono documentati in [`worker/STAGING.md`](worker/STAGING.md). Lo script `worker/prepare-staging-d1.sh` prepara soltanto il D1 staging e aggiorna la relativa configurazione locale: non esegue migrazioni né deploy.\n\n## Sviluppo locale
+
+Richiede .NET 10 SDK e Node.js 24.
 
 ### Client desktop
-
-Richiede .NET 10 SDK.
 
 Windows:
 ```powershell
@@ -39,86 +49,86 @@ Da `worker/`:
 ```bash
 npm install
 npm run dev
+npm test
 ```
 
-Il Worker serve il sito statico dalla cartella `website/` e gestisce gli endpoint `/api/*`. Le pagine Home, Presentazione, Store, Download, Installazione e Supporto sono raggiungibili dal menu; il pannello admin è all'indirizzo `/?admin`.
+Il Worker serve gli asset statici da `website/`, gestisce le API `/api/*` e instrada i download `/download/*` e le immagini `/media/*`. La migrazione `worker/migrations/0001_init.sql` può essere validata localmente con gli script del progetto. Il CI la esegue anche su un database SQLite temporaneo: questo non dimostra lo stato del D1 remoto.
 
-Per eseguire i test del Worker da `worker/`: `npm test`.
+## Catalogo e validazione manifest
 
-## Configurazione produzione Cloudflare
+Il catalogo è condiviso fra client desktop e sito tramite `GET /api/catalog`. Il Worker normalizza i manifest e valida:
 
-**Target di produzione verificato:** Worker `quiet-pine-4913` e database D1 `lunar-db`. Il 18 dicembre 2026 è stata distribuita una prima versione della branch v2 e la migrazione D1 è stata applicata. Le correzioni successive descritte in questa branch devono ancora essere distribuite nuovamente al Worker e agli asset statici: il sito online può quindi mostrare una versione precedente a quella del codice qui presente.
+- versione SemVer, categoria ammessa e descrizione breve;
+- dimensione dei pacchetti in byte, positiva e numerica;
+- architetture riconosciute e senza duplicati;
+- URL HTTPS, nome file e checksum SHA-256;
+- coerenza tra piattaforma dichiarata disponibile e pacchetto EXE/RPM corrispondente.
 
-1. Accedi al progetto Cloudflare dal terminale: `npx wrangler login`.
-2. Entra nella cartella `worker/` e verifica il target: `npx wrangler whoami` e `npx wrangler deployments list`.
-3. La migrazione non distruttiva `0001_init.sql` è già stata applicata al D1 remoto: crea solo `lunar_apps_v2` e `lunar_admin_login_attempts`; non elimina le tabelle preesistenti. Verifica lo stato con `npm run db:status`.
-4. I segreti `ADMIN_TOKEN` e `SESSION_SECRET` sono già configurati sul Worker remoto. Non ristamparli nel terminale, non inserirli nel repository e non rigenerarli senza necessità. Il file di copia locale è conservato nella configurazione protetta dell'utente.
-5. Per repository GitHub pubblici non serve un token per leggere le release. Per caricare file dal pannello admin serve invece un `GITHUB_TOKEN` conservato esclusivamente come secret del Worker, con permesso GitHub Contents: Read and write sul repository. Impostalo con `npx wrangler secret put GITHUB_TOKEN`; non inserirlo mai nel sito o nel client desktop. Senza questo token, l'elenco release resta leggibile ma l'upload viene disattivato con un messaggio chiaro.
-6. Verifica che `GITHUB_REPOSITORY` e `LUNAR_RELEASE_TAG` in `wrangler.jsonc` corrispondano al repository e alla release che intendi distribuire.
-7. Solo dopo i controlli, esegui `npm run deploy`.
+Le guide vuote o con testo segnaposto come “Coming soon” vengono rimosse dalla normalizzazione. Il campo `size` restituito dall'API è numerico e il modello C# lo deserializza come `long`.
 
-Non inserire mai `ADMIN_TOKEN`, `SESSION_SECRET` o `GITHUB_TOKEN` nel sito, nel client desktop o nel repository. Le sessioni admin sono cookie HttpOnly/Secure/SameSite, firmati dal Worker e con scadenza limitata.
+## Download e proxy GitHub
 
-Endpoint di verifica dopo un eventuale deploy:
-- `/api/health`: stato del Worker.
-- `/api/catalog`: catalogo pubblico.
-- `/?admin`: login del pannello.
+Il client e il sito usano URL del Worker, non URL GitHub arbitrari provenienti dal catalogo. Il proxy:
 
-## Pubblicazione applicazioni
+- seleziona asset appartenenti al repository Lunar e a release/tag espliciti;
+- accetta solo nomi e percorsi previsti e non permette parametri URL liberi;
+- controlla protocollo HTTPS e allowlist dell'host a ogni redirect;
+- inoltra le richieste Range e trasmette il corpo come stream;
+- non mette in cache risposte parziali 206 o non soddisfacibili 416;
+- usa il digest SHA-256 pubblicato da GitHub nell'asset della release, senza ricalcolare il checksum nel proxy.
 
-1. Crea una release GitHub e allega i pacchetti EXE/RPM.
-2. Assicurati che gli asset abbiano nome file e digest SHA-256.
-3. Apri `/?admin`, accedi con il token e vai su Release GitHub.
-4. Seleziona un asset per precompilare URL, versione e checksum. Completa identità, immagini, compatibilità, descrizione e guide.
-5. Imposta lo stato su `Pubblicata` solo quando almeno un pacchetto HTTPS con nome file e SHA-256 è completo.
-6. Il client desktop e lo Store web leggono lo stesso manifest dal catalogo D1.
+Il proxy non usa `arrayBuffer()` o `text()` per leggere il corpo degli asset. L'upload amministrativo dei file è un percorso distinto: riceve il file selezionato dall'admin, controlla dimensione e magic bytes e lo invia a GitHub. Il checksum restituito al catalogo proviene dal campo `digest` della release GitHub; se GitHub non lo include nella risposta di upload, il Worker rilegge l'asset nella release. Se il digest non è disponibile o non è valido, l'upload non viene considerato verificato.
 
-Il modulo “Aggiungi applicazione” usa sezioni a tendina che si aprono una alla volta, anteprime delle immagini e palette grafiche selezionabili. Per icona, banner, copertina e screenshot puoi incollare URL HTTPS oppure caricare PNG/JPG/WEBP/GIF dal PC (massimo 10 MB ciascuna). L'upload immagini crea un asset nella Release GitHub dedicata “lunar-media” (creata automaticamente al primo upload), oppure in una Release esistente scelta dall'amministratore. Non memorizza file locali nel browser. Il caricamento richiede il secret Worker GITHUB_TOKEN, con permesso Contents: Read and write. SVG non è accettato. I pacchetti EXE/RPM restano caricabili dal pannello Release GitHub (massimo 75 MB), con SHA-256 calcolato dal Worker. Il browser non riceve mai il token.
+### GitHub read e upload
 
-## Pubblicazione Lunar Desktop
+Il repository Lunar è pubblico. Le letture delle release funzionano senza token; `GITHUB_READ_TOKEN` è facoltativo e può essere configurato come secret del Worker per aumentare il rate limit. Il Worker usa `GITHUB_TOKEN` come fallback anche per le letture.
 
-La pagina Download v2 cerca la release configurata con tag `v2.0.0`. I pulsanti si attivano esclusivamente se l'API GitHub restituisce l'asset giusto, un URL HTTPS e un digest SHA-256 di 64 caratteri. Ora il sito mostra anche il motivo per cui un file non è disponibile, invece di nascondere gli errori. Il Worker seleziona l'RPM x86_64 e scarta asset senza digest valido. La pipeline è predisposta per creare la GitHub Release quando viene pubblicato un tag `v*`: compila EXE e RPM, calcola `SHA256SUMS` e allega i file originali. Non creare il tag stabile finché build, installazione reale e approvazione della pubblicazione non sono completate.
+Per caricare EXE/RPM o immagini dal pannello serve `GITHUB_TOKEN` lato Worker con permesso di scrittura Contents sul solo repository Lunar. Il token non viene inviato al browser né incluso nel client desktop. Non incollare token nel repository, nei log o nelle chat.
 
-## Sicurezza e limiti attuali
+L'autenticazione admin usa `ADMIN_TOKEN` e `SESSION_SECRET` come secrets del Worker. La presenza e la correttezza dei secrets nell'ambiente Cloudflare remoto **non sono state verificate** in questo audit: non sono stati letti, mostrati, richiesti o modificati.
 
-- Download dei programmi: HTTPS obbligatorio, nome file e SHA-256 obbligatori, verifica prima dell'apertura.
-- Download parziali eliminati se il controllo fallisce.
-- Il client non installa aggiornamenti in silenzio.
-- Wine è un percorso alternativo; il pacchetto RPM è l'installazione nativa. Un setup Windows avviato con Wine non viene registrato come installato automaticamente, perché il suo esito non basta a confermare la presenza dell'app.
-- Nessun account utente o sincronizzazione cloud; preferiti, cronologia e preferenze sono locali.
-- Il setup Inno Setup usa lo stesso AppId del vecchio launcher per l'aggiornamento. Le impostazioni utente restano fuori dalla cartella programma.
-- Il setup mostra una pagina di condizioni di installazione; è un testo operativo preliminare, non sostituisce la licenza del software né i termini dei programmi di terze parti. L'editore deve approvarlo prima della distribuzione pubblica.
-- La firma Authenticode non è configurata. Non promettere assenza di avvisi SmartScreen.
-- La dimensione delle build self-contained va misurata e ottimizzata; il primo skeleton Avalonia era circa 46 MB.
-- Installazione, aggiornamento, annullamento, rollback e disinstallazione devono essere provati su macchine Windows e Fedora/Nobara reali prima del rilascio.
+Per configurare l'ambiente in futuro, il responsabile del progetto deve verificare privatamente i secrets e usare Wrangler senza mostrarne i valori. Nessuna operazione di configurazione è stata eseguita durante questo audit.
+
+## Immagini e pannello amministrativo
+
+Nel modulo applicazioni puoi fornire URL HTTPS oppure caricare PNG/JPG/WEBP/GIF dal PC (massimo 10 MB per immagine). SVG non è accettato. Il primo upload può creare la release prerelease `lunar-media`; il pannello può anche usare una release esistente.
+
+I pacchetti EXE/RPM caricati dal pannello hanno un limite di 75 MB e devono avere magic bytes corretti. Il Worker rifiuta file non corrispondenti all'estensione dichiarata. La lista release amministrativa consente di associare gli asset al manifest; prima di pubblicare vanno controllati anche versione, piattaforme, architetture, dimensioni e guida.
+
+## Build e pubblicazione
+
+La pipeline esegue in sequenza:
+1. sintassi JavaScript, test API Worker e test del proxy;
+2. controlli sulla navigazione e sulla struttura del sito;
+3. controllo del contratto dati Worker/C#;
+4. validazione JSON Wrangler, dry-run di bundling e migrazione SQL;
+5. build self-contained Windows, setup Inno Setup e checksum;
+6. build Linux e creazione RPM in container Fedora, verifica dei contenuti e checksum.
+
+Il job `Publish signed-off GitHub release assets` si attiva soltanto sui tag `v*`. In una PR è previsto che resti `skipped`. Non creare un tag stabile prima delle prove d'installazione e dell'approvazione esplicita.
 
 ## Stato verificato — 19 dicembre 2026
 
-La pipeline completa sul commit `b915e5070f0e8ed89135fe56960da7beb90f72b2` è riuscita: 11 test Worker, validazione sito/Worker/D1, build Windows x64 con Inno Setup e RPM x86_64. Gli artefatti Windows e RPM sono stati scaricati e i checksum forniti dalla CI sono stati verificati localmente.
+La run [50485671933](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50485671933), sul commit `2452c9392a73fb49b2e20ddd56e9ed61be3cd77c`, è terminata con esito complessivo `success`:
 
-Il commit `c01278ec4852c2cf3040fcf59ec6da0c14778868` contiene inoltre la correzione che mantiene i campi dell'editor mentre si associano EXE e RPM alla stessa app, più un controllo CI dedicato. Anche su questo commit la pipeline completa è terminata con successo: validazione, setup Windows e RPM.
+- Validate website, Worker and database schema: `success`;
+- Build Windows desktop and setup: `success`;
+- Build Fedora and Nobara RPM: `success`;
+- Publish signed-off GitHub release assets: `skipped`, come previsto per una PR.
 
-Controlli completati sulla pipeline riuscita:
-- sintassi JavaScript, configurazione Wrangler e bundling Worker in dry-run;
-- 11 test di regressione Worker: D1 health, errore D1, catalogo, admin senza sessione, protezione cross-origin, blocco delle sovrascritture, discovery release e upload EXE/RPM;
-- verifica della navigazione web/mobile, pagine Store e stati download;
-- applicazione della migrazione D1 a un database SQLite temporaneo;
-- build self-contained Windows x64, creazione di `Lunar-Setup.exe` e checksum;
-- build self-contained Linux x86_64, creazione RPM, checksum, controllo `rpm --checksig` e file inclusi.
+Nel job Validate sono passati **33 test Worker/proxy su 33**, oltre a sintassi JavaScript, controlli delle route, contratto dati, Wrangler dry-run e validazione della migrazione SQL.
 
-Gli artefatti della build completa riuscita sono disponibili nella run GitHub Actions:
-- [Build push c01278e](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50471599196)
-- [Build pull request c01278e](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50471603105)
+La PR #2 è aperta in bozza e ha come base `rebuild/lunar-platform-v2`. La build in CI dimostra che gli eseguibili e i pacchetti vengono compilati nei runner GitHub; non equivale a installarli o provarli su un computer reale.
 
-Questi test dimostrano che sorgenti e pacchetti vengono compilati e verificati nei runner GitHub. Non equivalgono a test di installazione su un PC Windows o Fedora/Nobara reale.
+### Cosa resta da fare prima della pubblicazione stabile
 
-### Operazioni ancora necessarie prima della pubblicazione stabile
+1. **Installazione reale:** provare primo avvio, aggiornamento, reinstallazione, annullamento e disinstallazione su Windows 10/11 e Fedora/Nobara. Provare anche il percorso Wine su Nobara, senza considerare un processo Wine avviato come prova automatica di installazione riuscita.
+2. **Cloudflare live:** il Worker e il sito non sono stati ridistribuiti durante questo audit. Il CI ha eseguito un dry-run del bundling, non un deploy. La versione realmente online e gli endpoint pubblici non sono stati verificati.
+3. **D1 remoto:** la migrazione SQL passa su SQLite temporaneo nel CI, ma non è stata interrogata la D1 remota. Numero di applicazioni, stato della migrazione remota e contenuto del catalogo devono essere verificati dal responsabile del progetto.
+4. **Secrets remoti:** non è stata controllata la presenza di `ADMIN_TOKEN`, `SESSION_SECRET`, `GITHUB_TOKEN` o `GITHUB_READ_TOKEN`. Il token di scrittura è necessario per upload admin; il token di lettura è facoltativo per il repository pubblico.
+5. **Flusso end-to-end:** non è stato eseguito su servizi live il percorso upload release → associazione nel pannello → pubblicazione D1 → download tramite Worker → verifica e installazione desktop. I test automatizzati usano mock per GitHub e D1.
+6. **Release stabile:** la ricerca pubblica della release GitHub `v2.0.0` ha restituito 404 durante questo audit. Non sono stati creati tag o release. La pagina Download deve rimanere disattivata finché non esistono asset ufficiali e digest GitHub verificabili.
+7. **Firma e condizioni:** Authenticode non è configurato; non promettere assenza di avvisi SmartScreen. `installer/Lunar-Terms.txt` è testo operativo preliminare, non una licenza software approvata; serve revisione del titolare prima della distribuzione pubblica.
+8. **Compatibilità e dimensioni:** non sono stati misurati tempi o dimensioni su PC reali né verificati rollback, aggiornamento in-place e comportamento di tutte le dipendenze su distribuzioni Fedora/Nobara supportate.
 
-1. Provare installazione, primo avvio, aggiornamento, reinstallazione e disinstallazione su Windows 10/11 e Fedora/Nobara reali.
-2. Distribuire nuovamente Worker e sito su Cloudflare: il deploy del 18 dicembre precede le correzioni attuali. La migrazione D1 `0001_init.sql` e i segreti `ADMIN_TOKEN` / `SESSION_SECRET` sono già presenti; non vanno reinseriti o rigenerati senza motivo.
-3. Per abilitare l'upload EXE/RPM dal pannello, configurare il secret Cloudflare `GITHUB_TOKEN` con permesso Contents: Read and write sul solo repository Lunar. Il token non va mai condiviso in chat o inserito nel codice.
-4. Popolare il catalogo D1: attualmente è vuoto. Aggiungere app reali con URL HTTPS, architetture, nome pacchetto e SHA-256 corretti; solo allora lo Store web e desktop mostrerà app installabili.
-5. Creare la release GitHub `v2.0.0` solo dopo i test reali e l'approvazione della pubblicazione. Il sito Download resta correttamente disattivato finché non esistono la release e gli asset originali verificabili.
-6. Provare il flusso completo: upload o allegati release → associazione EXE/RPM nel pannello → pubblicazione D1 → download dal sito e installazione dallo Store desktop.
-
-La pull request #1 resta in bozza e `main` non è stato modificato da questa ricostruzione. Non dichiarare Lunar 2.0 pubblicato finché i passaggi sopra non sono completati. La firma Authenticode Windows non è configurata e non si deve promettere l'assenza di avvisi SmartScreen.
+Non dichiarare Lunar 2.0 pubblicato fino al completamento delle prove, della configurazione live e dell'approvazione del responsabile del progetto.

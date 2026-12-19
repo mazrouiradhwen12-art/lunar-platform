@@ -15,10 +15,14 @@ namespace Lunar.Desktop;
 
 public sealed class MainWindow : Window
 {
-    private const string CatalogUrl = "https://quiet-pine-4913.mazroui-radhwen12.workers.dev/api/catalog";
-    private static readonly HttpClient CatalogHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly string CatalogUrl = WorkerApiConfiguration.Endpoint("api/catalog").ToString();
+    private static readonly HttpClient CatalogHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = true };
     private readonly PackageInstaller _installer = new();
+    private readonly LunarSelfUpdater _selfUpdater = new();
+    private LunarSelfUpdate? _availableLunarUpdate;
+    private bool _selfUpdateCheckRunning;
+    private string _lastNotifiedLunarVersion = "";
     private readonly LocalState _state = new();
     private readonly List<LunarApp> _catalog = [];
     private readonly TextBlock _status = new() { Foreground = Brush.Parse("#687385"), FontSize = 11 };
@@ -315,6 +319,8 @@ public sealed class MainWindow : Window
                 _ = CheckAutomaticUpdatesAsync(refreshCatalog: true);
         };
         _pageBody.Children.Add(SettingRow("Aggiornamenti", "La modalità automatica controlla e notifica; l'installazione richiede la tua conferma.", updates));
+        _pageBody.Children.Add(Heading("Servizio Lunar", 20));
+        _pageBody.Children.Add(Body("Worker API: " + WorkerApiConfiguration.DisplayBaseUrl + " · configurabile tramite la variabile d’ambiente LUNAR_API_BASE."));
         _pageBody.Children.Add(Heading("Dati locali", 20));
         _pageBody.Children.Add(Body("Preferiti, cronologia, piattaforma preferita e versioni registrate vengono memorizzati in " + _configDirectory));
         _pageBody.Children.Add(ActionButton("Apri cartella dati", () =>
@@ -327,12 +333,22 @@ public sealed class MainWindow : Window
     private void BuildAbout()
     {
         _pageBody.Children.Add(Heading("Informazioni di Lunar", 21));
-        _pageBody.Children.Add(SettingRow("Versione", Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "2.0.0"));
+        _pageBody.Children.Add(SettingRow("Versione", LunarSelfUpdater.CurrentVersion.ToString(3)));
+        _pageBody.Children.Add(AsyncButton("Controlla aggiornamenti Lunar", async () =>
+        {
+            await CheckLunarSelfUpdateAsync(showNotification: false);
+            SetPage("Informazioni");
+        }, "#26313D"));
+        if (_availableLunarUpdate is not null)
+        {
+            _pageBody.Children.Add(Body("È disponibile Lunar " + _availableLunarUpdate.ReleaseTag + ". Il pacchetto verrà verificato con SHA-256 prima dell'avvio."));
+            _pageBody.Children.Add(AsyncButton("Aggiorna Lunar", InstallLunarUpdateAsync, "#167B49"));
+        }
         _pageBody.Children.Add(SettingRow("Sistema operativo", HostName()));
         _pageBody.Children.Add(SettingRow("Versione sistema", Environment.OSVersion.VersionString));
         _pageBody.Children.Add(SettingRow("Architettura", RuntimeInformation.OSArchitecture.ToString()));
         _pageBody.Children.Add(SettingRow("Runtime", RuntimeInformation.FrameworkDescription));
-        _pageBody.Children.Add(SettingRow("Catalogo", CatalogUrl));
+        _pageBody.Children.Add(SettingRow("Catalogo", WorkerApiConfiguration.DisplayBaseUrl));
         _pageBody.Children.Add(Body("Lunar non esegue monitoraggio CPU/GPU, non mantiene servizi in background e non richiede un account."));
     }
 
@@ -364,7 +380,7 @@ public sealed class MainWindow : Window
         content.Children.Add(Body(app.ShortDescription is { Length: > 0 } ? app.ShortDescription : app.Subtitle is { Length: > 0 } ? app.Subtitle : app.Description));
         var platform = EffectivePlatform(app);
         var package = GetPackage(app, platform);
-        var valid = package is not null && ValidPackage(package);
+        var valid = package is not null && ValidPackage(package, platform == "windows" ? "windows" : "rpm");
         var installLabel = package is null
             ? "NON DISPONIBILE"
             : !valid ? "PACCHETTO DA VERIFICARE"
@@ -432,7 +448,7 @@ public sealed class MainWindow : Window
         {
             stack.Children.Add(Heading("Pacchetti", 14));
             foreach (var (label, package) in packageRows)
-                stack.Children.Add(Body(label + ": " + package.FileName + (string.IsNullOrWhiteSpace(package.Size) ? "" : " · " + package.Size)));
+                stack.Children.Add(Body(label + ": " + package.FileName + (package.Size > 0 ? " · " + FormatBytes(package.Size) : "")));
         }
         if (app.Guides.Troubleshooting.Count > 0)
         {
@@ -454,7 +470,7 @@ public sealed class MainWindow : Window
             stack.Children.Add(Heading("Comandi terminale", 14));
             var commands = new TextBox { Text = string.Join(Environment.NewLine, app.Guides.Terminal.Commands), IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             stack.Children.Add(commands);
-            stack.Children.Add(ActionButton("Apri guida completa sul sito", () => Process.Start(new ProcessStartInfo { FileName = "https://quiet-pine-4913.mazroui-radhwen12.workers.dev/#installazione", UseShellExecute = true }), "#26313D"));
+            stack.Children.Add(ActionButton("Apri guida completa sul sito", () => Process.Start(new ProcessStartInfo { FileName = WorkerApiConfiguration.BaseUri + "#installazione", UseShellExecute = true }), "#26313D"));
         }
         stack.Children.Add(AsyncButton("Installa", () => InstallAppAsync(app), "#167B49"));
         var detail = new Window
@@ -482,7 +498,7 @@ public sealed class MainWindow : Window
 
     private static async Task LoadRemoteImageIntoAsync(Border target, string url)
     {
-        if (!IsHttps(url)) return;
+        if (!WorkerApiConfiguration.IsMediaUrl(url)) return;
         try
         {
             using var response = await CatalogHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
@@ -496,7 +512,7 @@ public sealed class MainWindow : Window
 
     private static async Task<Image?> LoadRemoteImageAsync(string url, double width, double height)
     {
-        if (!IsHttps(url)) return null;
+        if (!WorkerApiConfiguration.IsMediaUrl(url)) return null;
         try
         {
             using var response = await CatalogHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
@@ -532,7 +548,7 @@ public sealed class MainWindow : Window
             var pkg = GetPackage(app, key);
             info.Text = pkg is null
                 ? "Questa applicazione non ha un pacchetto pubblicato per il sistema selezionato. Nessun download verrà proposto."
-                : !ValidPackage(pkg)
+                : !ValidPackage(pkg, key == "windows" ? "windows" : "rpm")
                     ? "Il pacchetto è elencato ma non ha nome file o SHA-256 valido. Lunar non lo installerà."
                     : "Pacchetto verificato nel catalogo: " + pkg.FileName + ". Il checksum verrà ricontrollato dopo il download.";
         }
@@ -590,7 +606,7 @@ public sealed class MainWindow : Window
                 await ShowMessageAsync("Pacchetto non disponibile", "Il catalogo non contiene un pacchetto per la piattaforma selezionata.");
                 return;
             }
-            if (!ValidPackage(package))
+            if (!ValidPackage(package, platform == "windows" ? "windows" : "rpm"))
             {
                 await ShowMessageAsync("Pacchetto non verificabile", "Manca un URL HTTPS, un nome file o un checksum SHA-256 valido. L'installazione è bloccata.");
                 return;
@@ -688,6 +704,8 @@ public sealed class MainWindow : Window
             if (refreshCatalog)
                 await LoadCatalogAsync(force: true);
 
+            await CheckLunarSelfUpdateAsync(showNotification: true);
+
             var updates = _catalog
                 .Where(app => _state.InstalledVersions.TryGetValue(app.Id, out var installed)
                     && !string.Equals(installed, app.Version, StringComparison.OrdinalIgnoreCase))
@@ -717,6 +735,114 @@ public sealed class MainWindow : Window
         finally
         {
             _automaticUpdateCheckRunning = false;
+        }
+    }
+
+    private async Task CheckLunarSelfUpdateAsync(bool showNotification)
+    {
+        if (_selfUpdateCheckRunning) return;
+        _selfUpdateCheckRunning = true;
+        try
+        {
+            var platform = OperatingSystem.IsWindows()
+                ? "windows"
+                : OperatingSystem.IsLinux() && IsFedoraOrNobara() ? "rpm" : "unsupported";
+            _availableLunarUpdate = await _selfUpdater.CheckAsync(platform);
+            if (_availableLunarUpdate is null)
+            {
+                if (!showNotification) _status.Text = "Lunar è aggiornato oppure non esiste un pacchetto per questo sistema.";
+                return;
+            }
+
+            _status.Text = "È disponibile Lunar " + _availableLunarUpdate.ReleaseTag + ".";
+            if (showNotification && _lastNotifiedLunarVersion != _availableLunarUpdate.ReleaseTag)
+            {
+                _lastNotifiedLunarVersion = _availableLunarUpdate.ReleaseTag;
+                await ShowMessageAsync("Aggiornamento di Lunar disponibile",
+                    "È disponibile la versione " + _availableLunarUpdate.ReleaseTag +
+                    ". Apri Informazioni e scegli Aggiorna Lunar. Il download verrà verificato e l'installazione richiederà conferma.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Controllo aggiornamento Lunar non riuscito: " + ex.Message;
+        }
+        finally
+        {
+            _selfUpdateCheckRunning = false;
+        }
+    }
+
+    private async Task InstallLunarUpdateAsync()
+    {
+        if (_availableLunarUpdate is null)
+        {
+            await CheckLunarSelfUpdateAsync(showNotification: false);
+            if (_availableLunarUpdate is null)
+            {
+                await ShowMessageAsync("Lunar", "Non è disponibile un aggiornamento compatibile con questo sistema.");
+                SetPage("Informazioni");
+                return;
+            }
+        }
+
+        var update = _availableLunarUpdate;
+        if (!await ConfirmAsync("Aggiornare Lunar?", "Lunar " + update.ReleaseTag +
+            " verrà scaricato dal Worker ufficiale, verificato con SHA-256 e poi avviato tramite il setup o il gestore pacchetti. Lunar si chiuderà per consentire l'aggiornamento."))
+            return;
+
+        var progressBar = new ProgressBar { Minimum = 0, Maximum = 100, Value = 0, Height = 14 };
+        var progressLabel = Body("Preparazione del download…");
+        var progressWindow = new Window
+        {
+            Title = "Aggiornamento Lunar",
+            Width = 430,
+            Height = 170,
+            MinWidth = 380,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(22),
+                Spacing = 13,
+                Children = { Heading("Aggiornamento Lunar", 19), progressLabel, progressBar,
+                    Label("Il setup verrà avviato soltanto dopo la verifica SHA-256.", 10, "#687385") }
+            }
+        };
+        progressWindow.Show(this);
+        try
+        {
+            var progress = new Progress<double>(value => Dispatcher.UIThread.Post(() =>
+            {
+                progressBar.Value = value;
+                progressLabel.Text = "Download Lunar · " + value.ToString("0") + "%";
+            }));
+            var downloaded = await _installer.DownloadAndVerifyAsync(update.Package, progress);
+            progressWindow.Close();
+
+            _state.Downloads.Add(new DownloadRecord
+            {
+                AppId = "lunar",
+                AppName = "Lunar",
+                Version = update.ReleaseTag,
+                FileName = update.Package.FileName,
+                Platform = update.Platform,
+                Status = "Download completato · SHA-256 verificato",
+                UpdatedAt = DateTime.UtcNow
+            });
+            SaveLocalState();
+
+            using var process = _installer.StartSelfUpdate(downloaded, update.Platform);
+            _status.Text = "Setup Lunar avviato. L'applicazione si chiuderà per consentire l'aggiornamento.";
+            Close();
+        }
+        catch (Exception ex)
+        {
+            progressWindow.Close();
+            _status.Text = "Aggiornamento Lunar non completato.";
+            await ShowMessageAsync("Errore aggiornamento Lunar", ex.Message);
         }
     }
 
@@ -750,29 +876,62 @@ public sealed class MainWindow : Window
     {
         if (_catalogLoading) return;
         _catalogLoading = true;
+        var retryRequested = false;
         try
         {
             using var response = await CatalogHttp.GetAsync(CatalogUrl);
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync();
-            var data = await JsonSerializer.DeserializeAsync<CatalogResponse>(stream, JsonOptions);
+            var data = await CatalogParser.ParseResponseAsync(response);
             _catalog.Clear();
-            _catalog.AddRange(data?.Apps ?? []);
+            _catalog.AddRange(data.Apps);
             SaveCatalogCache();
             _status.Text = _catalog.Count + " applicazioni nel catalogo · sincronizzato";
         }
-        catch
+        catch (Exception ex)
         {
+            LunarLog.Write("Impossibile caricare il catalogo da " + CatalogUrl, ex);
             LoadCatalogCache();
             _status.Text = _catalog.Count > 0
-                ? "Modalità offline · catalogo locale"
-                : "Catalogo non raggiungibile. Verifica la connessione o riprova più tardi.";
+                ? "Impossibile caricare il catalogo · modalità offline (cache locale)"
+                : "Impossibile caricare il catalogo";
+            retryRequested = await ShowCatalogErrorAsync();
         }
         finally
         {
             _catalogLoading = false;
             if (_currentPage == "Home" || _currentPage == "Store") SetPage(_currentPage);
         }
+
+        if (retryRequested)
+            await LoadCatalogAsync(force: true);
+    }
+
+    private async Task<bool> ShowCatalogErrorAsync()
+    {
+        var message = _catalog.Count > 0
+            ? "Impossibile caricare il catalogo. Lunar sta usando la copia locale salvata in precedenza. Puoi riprovare."
+            : "Impossibile caricare il catalogo. Controlla la connessione e riprova.";
+        var retry = new Button { Content = "Riprova", HorizontalAlignment = HorizontalAlignment.Right };
+        var close = new Button { Content = "Chiudi", HorizontalAlignment = HorizontalAlignment.Right };
+        var panel = new StackPanel { Margin = new Thickness(22), Spacing = 16 };
+        panel.Children.Add(Heading("Impossibile caricare il catalogo", 18));
+        panel.Children.Add(Body(message));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+        actions.Children.Add(close);
+        actions.Children.Add(retry);
+        panel.Children.Add(actions);
+        var dialog = new Window
+        {
+            Title = "Lunar · Catalogo",
+            Width = 480,
+            Height = 230,
+            MinWidth = 400,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White,
+            Content = panel
+        };
+        retry.Click += (_, _) => dialog.Close(true);
+        close.Click += (_, _) => dialog.Close(false);
+        return await dialog.ShowDialog<bool>(this);
     }
 
     private void SaveCatalogCache()
@@ -782,7 +941,7 @@ public sealed class MainWindow : Window
             Directory.CreateDirectory(_configDirectory);
             File.WriteAllText(Path.Combine(_configDirectory, "catalog-cache.json"), JsonSerializer.Serialize(new CatalogResponse { Apps = _catalog }, JsonOptions));
         }
-        catch { }
+        catch (Exception ex) { LunarLog.Write("Impossibile salvare la cache del catalogo.", ex); }
     }
 
     private void LoadCatalogCache()
@@ -791,10 +950,11 @@ public sealed class MainWindow : Window
         {
             var path = Path.Combine(_configDirectory, "catalog-cache.json");
             if (!File.Exists(path)) return;
-            var data = JsonSerializer.Deserialize<CatalogResponse>(File.ReadAllText(path), JsonOptions);
-            _catalog.Clear(); _catalog.AddRange(data?.Apps ?? []);
+            var data = CatalogParser.Parse(File.ReadAllText(path));
+            _catalog.Clear();
+            _catalog.AddRange(data.Apps);
         }
-        catch { }
+        catch (Exception ex) { LunarLog.Write("Impossibile leggere la cache locale del catalogo.", ex); }
     }
 
     private void LoadLocalState()
@@ -847,9 +1007,11 @@ public sealed class MainWindow : Window
     {
         if (platform == "windows")
         {
+            // Windows EXE packages run natively on Windows or through Wine on Linux.
+            if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return null;
             var package = app.Packages.Windows;
             return app.Compatibility.Windows.Available
-                && IsHttps(package.Url)
+                && PackageInstaller.IsWorkerPackageUrl(package.Url, "windows", package.Sha256)
                 && SupportsArchitecture(package, app.Compatibility.Windows.Architectures)
                     ? package : null;
         }
@@ -860,7 +1022,9 @@ public sealed class MainWindow : Window
         var rpm = app.Packages.Rpm;
         var linuxArchitectures = app.Compatibility.Fedora.Architectures
             .Concat(app.Compatibility.Nobara.Architectures);
-        return compatibleLinux && IsHttps(rpm.Url) && SupportsArchitecture(rpm, linuxArchitectures)
+        return compatibleLinux
+            && PackageInstaller.IsWorkerPackageUrl(rpm.Url, "rpm", rpm.Sha256)
+            && SupportsArchitecture(rpm, linuxArchitectures)
             ? rpm : null;
     }
 
@@ -888,17 +1052,25 @@ public sealed class MainWindow : Window
             _ => value.Trim().ToLowerInvariant()
         };
 
-    private static bool ValidPackage(PackageInfo package) =>
-        IsHttps(package.Url) &&
+    private static bool ValidPackage(PackageInfo package, string routePlatform) =>
+        PackageInstaller.IsWorkerPackageUrl(package.Url, routePlatform, package.Sha256) &&
         !string.IsNullOrWhiteSpace(package.FileName) &&
-        package.Sha256 is { Length: 64 } &&
-        package.Sha256.All(Uri.IsHexDigit);
+        (routePlatform == "windows"
+            ? package.FileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            : package.FileName.EndsWith(".rpm", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsHttps(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
-    private string PreferredPlatformName() => GetAppPreference(new LunarApp { Id = "__global__" }) == "windows" ? "Windows" : "Fedora / Nobara";
-    private static string DetectHostPlatform() => OperatingSystem.IsWindows() ? "windows" : "linux";
+    private string PreferredPlatformName() => GetAppPreference(new LunarApp { Id = "__global__" }) switch
+    {
+        "windows" => "Windows",
+        "linux" => "Fedora / Nobara",
+        _ => "Sistema non supportato"
+    };
+    private static string DetectHostPlatform() => OperatingSystem.IsWindows()
+        ? "windows"
+        : OperatingSystem.IsLinux() ? "linux" : "unsupported";
 
     private static bool IsFedoraOrNobara()
     {
@@ -920,7 +1092,12 @@ public sealed class MainWindow : Window
     }
     private static string HostName()
     {
-        if (OperatingSystem.IsWindows()) return "Windows " + Environment.OSVersion.Version.Major;
+        if (OperatingSystem.IsWindows())
+        {
+            var version = Environment.OSVersion.Version;
+            // Windows 11 uses build 22000 or newer; Windows 10 and 11 share major version 10.
+            return version.Build >= 22000 ? "Windows 11" : "Windows 10";
+        }
         if (OperatingSystem.IsLinux())
         {
             try
@@ -934,8 +1111,16 @@ public sealed class MainWindow : Window
         return Environment.OSVersion.Platform.ToString();
     }
 
-    private static string GetConfigDirectory() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Lunar");
+    private static string GetConfigDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lunar");
+        var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        var root = string.IsNullOrWhiteSpace(dataHome)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share")
+            : dataHome;
+        return Path.Combine(root, "Lunar");
+    }
 
     private static Border Card() => new()
     {
@@ -967,6 +1152,20 @@ public sealed class MainWindow : Window
         left.Children.Add(Label(description, 10, "#74808A"));
         row.Children.Add(left); row.Children.Add(input);
         return new Border { Background = Brushes.White, BorderBrush = Brush.Parse("#E4E7EB"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(17), Child = row };
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes <= 0) return "dimensione non disponibile";
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double value = bytes;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return value.ToString("0.#") + " " + units[unit];
     }
 
     private static TextBlock Heading(string text, double size) => new() { Text = text, FontSize = size, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#20242B"), TextWrapping = TextWrapping.Wrap };

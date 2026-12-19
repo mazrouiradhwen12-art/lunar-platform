@@ -1,11 +1,40 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash, webcrypto } from "node:crypto";
 import worker from "../src/index.js";
 
+globalThis.crypto ??= webcrypto;
+if (typeof globalThis.crypto.DigestStream !== "function") {
+  class NodeDigestStream extends WritableStream {
+    constructor(algorithm) {
+      let resolveDigest;
+      let rejectDigest;
+      const digest = new Promise((resolve, reject) => {
+        resolveDigest = resolve;
+        rejectDigest = reject;
+      });
+      const hash = createHash(String(algorithm).toLowerCase().replace("-", ""));
+      super({
+        write(chunk) { hash.update(Buffer.from(chunk)); },
+        close() {
+          const result = hash.digest();
+          resolveDigest(result.buffer.slice(result.byteOffset, result.byteOffset + result.byteLength));
+        },
+        abort(reason) { rejectDigest(reason); }
+      });
+      this.digest = digest;
+    }
+  }
+  Object.defineProperty(globalThis.crypto, "DigestStream", { configurable: true, value: NodeDigestStream });
+}
+
 class FakeD1 {
-  constructor({ fail = false, existingIds = [] } = {}) {
+  constructor({ fail = false, existingIds = [], catalogApps = [], appRows = [], fileRows = [] } = {}) {
     this.fail = fail;
     this.existingIds = new Set(existingIds);
+    this.catalogApps = catalogApps;
+    this.appRows = new Map(appRows.map(row => [row.id, row]));
+    this.fileRows = new Map(fileRows.map(row => [row.id, row]));
     this.executed = [];
   }
 
@@ -21,6 +50,9 @@ class FakeD1 {
         if (db.fail) throw new Error("D1 unavailable");
         if (sql.includes("SELECT COUNT(*) AS count FROM lunar_apps_v2")) return { count: 0 };
         if (sql.includes("SELECT window_start, attempts FROM lunar_admin_login_attempts")) return null;
+        if (sql.includes("SELECT * FROM lunar_files WHERE id = ?")) return db.fileRows.get(this.values[0]) || null;
+        if (sql.includes("SELECT status, manifest_json FROM lunar_apps_v2 WHERE id = ?")) return db.appRows.get(this.values[0]) || null;
+        if (sql.includes("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ?")) return db.appRows.get(this.values[0]) || null;
         if (sql.includes("SELECT id FROM lunar_apps_v2 WHERE id = ?")) {
           const id = this.values[0];
           return db.existingIds.has(id) ? { id } : null;
@@ -29,8 +61,9 @@ class FakeD1 {
       },
       async all() {
         if (db.fail) throw new Error("D1 unavailable");
+        if (sql.includes("FROM lunar_files")) return { results: [...db.fileRows.values()] };
         if (sql.includes("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published'")) {
-          return { results: [] };
+          return { results: db.catalogApps };
         }
         return { results: [] };
       },
@@ -48,7 +81,8 @@ function createEnv(options = {}) {
   return {
     DB: new FakeD1(options),
     ADMIN_TOKEN: "lunar-test-admin-token-0123456789",
-    SESSION_SECRET: "lunar-test-session-secret-0123456789"
+    SESSION_SECRET: "lunar-test-session-secret-0123456789",
+    GITHUB_READ_TOKEN: "gh-read-test-token"
   };
 }
 
@@ -98,6 +132,83 @@ test("public catalog responds with a stable empty catalog", async () => {
   assert.deepEqual((await response.json()).apps, []);
 });
 
+test("public catalog exposes numeric package sizes for the desktop C# contract", async () => {
+  const sha256 = "a".repeat(64);
+  const manifest = {
+    id: "demo-app",
+    name: "Demo App",
+    version: "1.2.3",
+    category: "Utility",
+    shortDescription: "A test utility.",
+    description: "Test application.",
+    status: "published",
+    compatibility: {
+      windows: { available: true, architectures: ["x86_64"] },
+      fedora: { available: false },
+      nobara: { available: false }
+    },
+    packages: {
+      windows: {
+        url: "https://github.com/mazrouiradhwen12-art/lunar-platform/releases/download/v1.2.3/Lunar-Setup.exe",
+        fileName: "Lunar-Setup.exe",
+        size: 12345,
+        sha256,
+        releaseTag: "v1.2.3",
+        assetId: 41,
+        architectures: ["x86_64"]
+      },
+      rpm: {}
+    }
+  };
+  const env = createEnv({ catalogApps: [{ manifest_json: JSON.stringify(manifest) }] });
+  const response = await worker.fetch(new Request("https://lunar.example/api/catalog"), env);
+  assert.equal(response.status, 200);
+  const app = (await response.json()).apps[0];
+  assert.equal(app.compatibility.windows.available, true);
+  assert.equal(typeof app.packages.windows.size, "number");
+  assert.equal(app.packages.windows.size, 12345);
+  assert.equal(app.packages.windows.releaseTag, "v1.2.3");
+  assert.equal(app.packages.windows.assetId, 41);
+  assert.equal(app.packages.windows.url, "https://lunar.example/download/apps/demo-app/windows?sha256=" + sha256);
+});
+
+
+test("public catalog preserves uploaded Worker media URLs and approved HTTPS image URLs", async () => {
+  const origin = "https://lunar.example";
+  const sha256 = "a".repeat(64);
+  const manifest = {
+    id: "image-app",
+    name: "Image App",
+    version: "1.0.0",
+    category: "Grafica e design",
+    shortDescription: "Image URL normalization test.",
+    description: "Test application.",
+    status: "published",
+    graphics: {
+      icon: origin + "/media/lunar-media/icon.png",
+      banner: "https://cdn.example.test/banners/banner.webp?width=900",
+      cover: "https://github.com/mazrouiradhwen12-art/lunar-platform/releases/download/lunar-media/cover.jpg",
+      screenshots: [
+        origin + "/media/lunar-media/screen.png",
+        "https://cdn.example.test/screens/screen-2.webp"
+      ]
+    },
+    compatibility: { windows: { available: false }, fedora: { available: false }, nobara: { available: false } },
+    packages: {}
+  };
+  const env = createEnv({ catalogApps: [{ manifest_json: JSON.stringify(manifest) }] });
+  const response = await worker.fetch(new Request(origin + "/api/catalog"), env);
+  assert.equal(response.status, 200);
+  const app = (await response.json()).apps[0];
+  assert.equal(app.graphics.icon, origin + "/media/lunar-media/icon.png");
+  assert.equal(app.graphics.banner, "https://cdn.example.test/banners/banner.webp?width=900");
+  assert.equal(app.graphics.cover, origin + "/media/lunar-media/cover.jpg");
+  assert.deepEqual(app.graphics.screenshots, [
+    origin + "/media/lunar-media/screen.png",
+    "https://cdn.example.test/screens/screen-2.webp"
+  ]);
+});
+
 test("admin APIs reject requests without a session", async () => {
   const env = createEnv();
   const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps"), env);
@@ -132,6 +243,7 @@ test("creating an existing app ID returns 409 instead of overwriting it", async 
       name: "Demo App",
       version: "1.0.0",
       category: "Utility",
+      shortDescription: "A test utility.",
       description: "Test application",
       status: "draft"
     })
@@ -147,18 +259,20 @@ test("Lunar downloads expose only release assets with valid SHA-256 digests", as
   const env = createEnv();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
-    assert.match(String(input), /releases\/tags\/v2\.0\.0$/);
+    assert.match(String(input), /releases\/latest$/);
     return Response.json({
       tag_name: "v2.0.0",
       published_at: "2026-12-19T09:00:00Z",
       assets: [
         {
+          id: 1001,
           name: "Lunar-Setup.exe",
           browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/Lunar-Setup.exe",
           size: 1000,
           digest: "sha256:" + "a".repeat(64)
         },
         {
+          id: 1002,
           name: "lunar-2.0.0-1.x86_64.rpm",
           browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/lunar-2.0.0-1.x86_64.rpm",
           size: 2000,
@@ -204,227 +318,532 @@ test("Lunar downloads expose only release assets with valid SHA-256 digests", as
 test("Lunar downloads explain when the configured GitHub release is missing", async () => {
   const env = createEnv();
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+  globalThis.fetch = async (input) => {
+    assert.match(String(input), /releases\/latest$/);
+    return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+  };
   try {
     const response = await worker.fetch(new Request("https://lunar.example/api/downloads/lunar"), env);
     assert.equal(response.status, 404);
-    assert.match((await response.json()).error, /release di Lunar non è ancora pubblicata/i);
+    assert.match((await response.json()).error, /Release GitHub non disponibile/i);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
 
-test("admin package upload requires a server-side GitHub write token", async () => {
-  const env = createEnv();
-  const cookie = await login(env);
-  const form = new FormData();
-  form.set("tag", "v2.0.0");
-  form.set("file", new Blob(["fake package"]), "demo.rpm");
-  const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
-    method: "POST",
-    headers: { "Origin": "https://lunar.example", "Cookie": cookie },
-    body: form
-  }), env);
-  assert.equal(response.status, 503);
-  assert.match((await response.json()).error, /GITHUB_TOKEN/i);
-});
-
-test("admin package upload sends the file to the existing GitHub release and returns SHA-256", async () => {
-  const env = createEnv();
+function appUploadEnv(envName = "production") {
+  const app = {
+    id: "demo-app", name: "Demo App", version: "1.2.3", status: "draft",
+    packages: { windows: {}, rpm: {} },
+    compatibility: { windows: { available: false }, fedora: { available: false }, nobara: { available: false } }
+  };
+  const env = createEnv({ appRows: [{ id: "demo-app", manifest_json: JSON.stringify(app) }] });
+  env.LUNAR_ENV = envName === "staging" ? "staging" : "production";
+  env.APPS_REPOSITORY = envName === "staging"
+    ? "mazrouiradhwen12-art/lunar-apps-staging"
+    : "mazrouiradhwen12-art/lunar-apps";
   env.GITHUB_TOKEN = "github-write-token-for-test";
-  const cookie = await login(env);
+  return env;
+}
+function rawPackageRequest(cookie, bytes, overrides = {}) {
+  const headers = {
+    Origin: "https://lunar.example",
+    Cookie: cookie,
+    "Content-Type": "application/octet-stream",
+    "Content-Length": String(bytes.byteLength),
+    "X-Lunar-App-Id": "demo-app",
+    "X-Lunar-Platform": "rpm",
+    "X-Lunar-File-Name": "demo.rpm",
+    ...overrides
+  };
+  return new Request("https://lunar.example/api/admin/github/upload", { method: "POST", headers, body: bytes });
+}
+function mockPackageGitHub(expectedRepository, digestOverride = "", deleteStatus = 204) {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
-    calls.push({ url, method: init.method || "GET", headers: init.headers, body: init.body });
-    if (url.endsWith("/releases/tags/v2.0.0")) {
+    calls.push({ url, method: init.method || "GET", body: init.body });
+    assert.ok(url.includes(expectedRepository), "All GitHub API calls must target the environment-specific app repository.");
+    if (url.endsWith("/releases/tags/app-demo-app-v1.2.3")) return new Response("{}", { status: 404 });
+    if (url.endsWith("/releases") && init.method === "POST") {
       return Response.json({
-        tag_name: "v2.0.0",
-        html_url: "https://github.com/example/lunar/releases/tag/v2.0.0",
-        upload_url: "https://uploads.github.com/repos/example/lunar/releases/123/assets{?name,label}"
+        tag_name: "app-demo-app-v1.2.3",
+        html_url: "https://github.com/" + expectedRepository + "/releases/tag/app-demo-app-v1.2.3",
+        upload_url: "https://uploads.github.com/repos/" + expectedRepository + "/releases/123/assets{?name,label}"
       });
     }
     if (url.startsWith("https://uploads.github.com/")) {
-      assert.equal(init.method, "POST");
-      assert.equal(new Headers(init.headers).get("Authorization"), "Bearer github-write-token-for-test");
-      assert.equal(new Headers(init.headers).get("Content-Type"), "application/octet-stream");
-      assert.ok(init.body instanceof ArrayBuffer);
+      assert.ok(init.body instanceof ReadableStream, "GitHub must receive a raw streaming request body.");
+      const bytes = new Uint8Array(await new Response(init.body).arrayBuffer());
+      const digest = digestOverride || createHash("sha256").update(bytes).digest("hex");
       return Response.json({
-        name: "demo.rpm",
-        size: 12,
-        digest: "sha256:" + "a".repeat(64),
-        browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/demo.rpm",
+        id: 777, name: "demo.rpm", size: bytes.byteLength, digest: "sha256:" + digest,
         content_type: "application/x-rpm"
       });
     }
-    throw new Error("Unexpected GitHub URL: " + url);
+    if (url.endsWith("/releases/assets/777") && init.method === "DELETE") return new Response(null, { status: deleteStatus });
+    throw new Error("Unexpected GitHub request: " + url);
   };
-  try {
-    const form = new FormData();
-    form.set("tag", "v2.0.0");
-    form.set("file", new Blob(["fake package"]), "demo.rpm");
-    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
-      method: "POST",
-      headers: { "Origin": "https://lunar.example", "Cookie": cookie },
-      body: form
-    }), env);
-    assert.equal(response.status, 200);
-    const data = await response.json();
-    assert.equal(data.asset.name, "demo.rpm");
-    assert.equal(data.asset.sha256, "a".repeat(64));
-    assert.equal(data.asset.url, "https://github.com/example/lunar/releases/download/v2.0.0/demo.rpm");
-    assert.equal(calls.length, 2);
-  } finally {
-    globalThis.fetch = originalFetch;
+  return { calls, restore: () => { globalThis.fetch = originalFetch; } };
+}
+
+test("package uploads use the environment-specific apps repository, create a prerelease and store verified metadata", async () => {
+  for (const [environment, repository] of [
+    ["production", "mazrouiradhwen12-art/lunar-apps"],
+    ["staging", "mazrouiradhwen12-art/lunar-apps-staging"]
+  ]) {
+    const env = appUploadEnv(environment);
+    const cookie = await login(env);
+    const mock = mockPackageGitHub(repository);
+    try {
+      const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+      const expectedSha = createHash("sha256").update(bytes).digest("hex");
+      const request = rawPackageRequest(cookie, bytes);
+      assert.equal(request.headers.get("X-Lunar-SHA256"), null);
+      assert.equal(request.headers.get("X-Lunar-File-Size"), null);
+      const response = await worker.fetch(request, env);
+      assert.equal(response.status, 200);
+      const data = await response.json();
+      assert.equal(data.asset.releaseTag, "app-demo-app-v1.2.3");
+      assert.equal(data.asset.sha256, expectedSha);
+      assert.equal(data.asset.url, "https://lunar.example/download/apps/demo-app/rpm?sha256=" + expectedSha);
+      assert.ok(mock.calls.some(call => call.url.endsWith("/releases") && call.method === "POST"), "A per-app prerelease must be created.");
+      assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_files")), "The package must be registered in D1.");
+      assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("UPDATE lunar_apps_v2 SET manifest_json")), "The app manifest must be linked to the uploaded package.");
+    } finally { mock.restore(); }
   }
 });
 
-test("admin package upload rejects files outside EXE and RPM formats", async () => {
-  const env = createEnv();
-  env.GITHUB_TOKEN = "github-write-token-for-test";
+test("package upload requires the environment write token and an approved app repository", async () => {
+  const env = appUploadEnv();
+  env.GITHUB_TOKEN = "";
   const cookie = await login(env);
-  const form = new FormData();
-  form.set("tag", "v2.0.0");
-  form.set("file", new Blob(["not a package"]), "notes.txt");
-  const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
-    method: "POST",
-    headers: { "Origin": "https://lunar.example", "Cookie": cookie },
-    body: form
-  }), env);
-  assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /estensione \.exe o \.rpm/i);
-});
-
-test("admin image upload requires the server-side GitHub token", async () => {
-  const env = createEnv();
-  const cookie = await login(env);
-  const form = new FormData();
-  form.set("tag", "v2.0.0");
-  form.set("file", new Blob(["png"], { type: "image/png" }), "icon.png");
-  const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
-    method: "POST",
-    headers: { "Origin": "https://lunar.example", "Cookie": cookie },
-    body: form
-  }), env);
+  const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+  const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
   assert.equal(response.status, 503);
-  assert.match((await response.json()).error, /GITHUB_TOKEN/i);
 });
 
-test("admin image upload stores a raster asset in an existing GitHub release", async () => {
-  const env = createEnv();
-  env.GITHUB_TOKEN = "github-write-token-for-test";
+test("package upload rejects a repository that belongs to a different or unknown environment", async () => {
+  for (const [environment, repository] of [
+    ["staging", "mazrouiradhwen12-art/lunar-apps"],
+    ["production", "mazrouiradhwen12-art/lunar-apps-staging"],
+    ["preview", "mazrouiradhwen12-art/lunar-apps"]
+  ]) {
+    const env = appUploadEnv();
+    env.LUNAR_ENV = environment;
+    env.APPS_REPOSITORY = repository;
+    const cookie = await login(env);
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; throw new Error("GitHub must not be contacted."); };
+    try {
+      const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+      const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
+      assert.equal(response.status, 503);
+      assert.equal(calls, 0);
+    } finally { globalThis.fetch = originalFetch; }
+  }
+});
+
+test("package upload rejects invalid magic bytes before contacting GitHub", async () => {
+  const env = appUploadEnv();
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("GitHub must not be contacted."); };
+  try {
+    const response = await worker.fetch(rawPackageRequest(cookie, new Uint8Array([1, 2, 3, 4])), env);
+    assert.equal(response.status, 400);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("package upload removes a GitHub asset when its digest differs from the browser SHA-256", async () => {
+  const env = appUploadEnv();
+  const cookie = await login(env);
+  const mock = mockPackageGitHub(env.APPS_REPOSITORY, "b".repeat(64));
+  try {
+    const response = await worker.fetch(rawPackageRequest(cookie, new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4])), env);
+    assert.equal(response.status, 422);
+    assert.match((await response.json()).error, /eliminato da GitHub/i);
+    assert.ok(mock.calls.some(call => call.url.endsWith("/releases/assets/777") && call.method === "DELETE"));
+  } finally { mock.restore(); }
+});
+
+test("Worker upload routes do not parse multipart bodies or buffer complete files", async () => {
+  const source = await (await import("node:fs/promises")).readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /request\.formData\s*\(/);
+  assert.doesNotMatch(source, /file\.arrayBuffer\s*\(/);
+  assert.match(source, /request\.body\.getReader\(\)/);
+  assert.match(source, /new ReadableStream/);
+});
+
+test("raw image upload validates raster magic bytes and registers the asset in D1", async () => {
+  const env = appUploadEnv();
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
-    calls.push({ url, init });
-    if (url.endsWith("/releases/tags/v2.0.0")) {
-      return Response.json({
-        tag_name: "v2.0.0",
-        html_url: "https://github.com/example/lunar/releases/tag/v2.0.0",
-        upload_url: "https://uploads.github.com/repos/example/lunar/releases/123/assets{?name,label}"
-      });
-    }
+    calls.push({ url, method: init.method || "GET" });
+    if (url.endsWith("/releases/tags/lunar-media")) return new Response("{}", { status: 404 });
+    if (url.endsWith("/releases") && init.method === "POST") return Response.json({
+      tag_name: "lunar-media",
+      html_url: "https://github.com/" + env.APPS_REPOSITORY + "/releases/tag/lunar-media",
+      upload_url: "https://uploads.github.com/repos/" + env.APPS_REPOSITORY + "/releases/456/assets{?name,label}"
+    });
     if (url.startsWith("https://uploads.github.com/")) {
-      assert.equal(init.method, "POST");
-      assert.equal(new Headers(init.headers).get("Authorization"), "Bearer github-write-token-for-test");
-      assert.equal(new Headers(init.headers).get("Content-Type"), "image/png");
-      assert.ok(init.body instanceof ArrayBuffer);
+      assert.ok(init.body instanceof ReadableStream);
+      const bytes = new Uint8Array(await new Response(init.body).arrayBuffer());
       return Response.json({
-        name: "icon.png",
-        size: 3,
-        browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/icon.png",
+        id: 888, name: "image.png", size: bytes.byteLength,
+        digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
         content_type: "image/png"
       });
     }
     throw new Error("Unexpected GitHub URL: " + url);
   };
   try {
-    const form = new FormData();
-    form.set("tag", "v2.0.0");
-    form.set("file", new Blob(["png"], { type: "image/png" }), "icon.png");
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 0]);
     const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
       method: "POST",
-      headers: { "Origin": "https://lunar.example", "Cookie": cookie },
-      body: form
+      headers: {
+        Origin: "https://lunar.example", Cookie: cookie, "Content-Type": "image/png",
+        "Content-Length": "12", "X-Lunar-File-Name": "image.png", "X-Lunar-Release-Tag": "lunar-media"
+      },
+      body: bytes
     }), env);
     assert.equal(response.status, 200);
     const data = await response.json();
-    assert.equal(data.asset.name, "icon.png");
-    assert.equal(data.asset.url, "https://github.com/example/lunar/releases/download/v2.0.0/icon.png");
-    assert.equal(data.asset.contentType, "image/png");
-    assert.equal(calls.length, 2);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+    assert.match(data.asset.url, /\/media\/lunar-media\//);
+    const imageInsert = env.DB.executed.find(entry => entry.sql.includes("'image'") && entry.sql.startsWith("INSERT INTO lunar_files"));
+    assert.ok(imageInsert, "Image metadata must be stored in D1.");
+    assert.match(String(imageInsert.values[7]), /^[a-f0-9]{64}$/);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
-test("admin image upload rejects SVG and non-image file extensions", async () => {
-  const env = createEnv();
-  env.GITHUB_TOKEN = "github-write-token-for-test";
+test("image size mismatch with failed GitHub deletion is persisted for reconciliation", async () => {
+  const env = appUploadEnv();
   const cookie = await login(env);
-  const form = new FormData();
-  form.set("tag", "v2.0.0");
-  form.set("file", new Blob(["<svg/>"], { type: "image/svg+xml" }), "icon.svg");
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith("/releases/tags/lunar-media")) return new Response("{}", { status: 404 });
+    if (url.endsWith("/releases") && init.method === "POST") return Response.json({
+      tag_name: "lunar-media",
+      html_url: "https://github.com/" + env.APPS_REPOSITORY + "/releases/tag/lunar-media",
+      upload_url: "https://uploads.github.com/repos/" + env.APPS_REPOSITORY + "/releases/456/assets{?name,label}"
+    });
+    if (url.startsWith("https://uploads.github.com/")) {
+      const bytes = new Uint8Array(await new Response(init.body).arrayBuffer());
+      return Response.json({ id: 889, name: "image.png", size: bytes.byteLength + 1, content_type: "image/png" });
+    }
+    if (url.endsWith("/releases/assets/889") && init.method === "DELETE") return new Response(null, { status: 500 });
+    throw new Error("Unexpected GitHub URL: " + url);
+  };
+  try {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 0]);
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
+      method: "POST",
+      headers: {
+        Origin: "https://lunar.example", Cookie: cookie, "Content-Type": "image/png",
+        "Content-Length": "12", "X-Lunar-File-Name": "image.png", "X-Lunar-Release-Tag": "lunar-media"
+      },
+      body: bytes
+    }), env);
+    assert.equal(response.status, 422);
+    assert.equal((await response.json()).reconciliation, true);
+    const row = env.DB.executed.find(entry => entry.sql.includes("'reconciliation'") && entry.sql.includes("'image'"));
+    assert.ok(row, "The orphaned GitHub image must remain visible in D1.");
+    assert.equal(row.values[3], 889);
+    assert.match(String(row.values[7]), /^[a-f0-9]{64}$/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("raw image upload rejects SVG and invalid raster signatures", async () => {
+  const env = appUploadEnv();
+  const cookie = await login(env);
   const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
     method: "POST",
-    headers: { "Origin": "https://lunar.example", "Cookie": cookie },
-    body: form
+    headers: {
+      Origin: "https://lunar.example", Cookie: cookie, "Content-Type": "image/svg+xml",
+      "Content-Length": "12", "X-Lunar-File-Name": "fake.svg", "X-Lunar-Release-Tag": "lunar-media"
+    },
+    body: new Uint8Array(12)
   }), env);
   assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /SVG non è ammesso/i);
 });
 
-test("admin image upload creates the dedicated Lunar media release when it does not exist", async () => {
-  const env = createEnv();
+test("admin file dashboard returns D1 registry metadata", async () => {
+  const file = {
+    id: "file-1", github_repository: "mazrouiradhwen12-art/lunar-apps",
+    github_asset_id: 77, file_name: "demo.rpm", file_kind: "package",
+    platform: "rpm", size_bytes: 4096, status: "active", download_count: 12
+  };
+  const env = createEnv({ fileRows: [file] });
+  const cookie = await login(env);
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/files", {
+    headers: { Cookie: cookie }
+  }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.files[0].file_name, "demo.rpm");
+  assert.equal(data.files[0].download_count, 12);
+});
+
+test("file deletion is blocked while a package is linked to a published app", async () => {
+  const manifest = { packages: { windows: {}, rpm: { assetId: 77 } } };
+  const env = createEnv({
+    fileRows: [{ id: "file-1", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 77, app_id: "demo-app" }],
+    appRows: [{ id: "demo-app", status: "published", manifest_json: JSON.stringify(manifest) }]
+  });
   env.GITHUB_TOKEN = "github-write-token-for-test";
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
-  const calls = [];
-  globalThis.fetch = async (input, init = {}) => {
-    const url = String(input);
-    calls.push({ url, init });
-    if (url.endsWith("/releases/tags/lunar-media")) {
-      return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
-    }
-    if (url.endsWith("/releases")) {
-      assert.equal(init.method, "POST");
-      const body = JSON.parse(init.body);
-      assert.equal(body.tag_name, "lunar-media");
-      assert.equal(body.prerelease, true);
-      return Response.json({
-        tag_name: "lunar-media",
-        html_url: "https://github.com/example/lunar/releases/tag/lunar-media",
-        upload_url: "https://uploads.github.com/repos/example/lunar/releases/456/assets{?name,label}"
-      });
-    }
-    if (url.startsWith("https://uploads.github.com/")) {
-      return Response.json({
-        name: "logo.png",
-        size: 3,
-        browser_download_url: "https://github.com/example/lunar/releases/download/lunar-media/logo.png",
-        content_type: "image/png"
-      });
-    }
-    throw new Error("Unexpected GitHub URL: " + url);
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("Published package must not be deleted."); };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/file-1", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
+    }), env);
+    assert.equal(response.status, 409);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("orphaned file deletion removes GitHub asset and D1 registry row", async () => {
+  const env = createEnv({
+    fileRows: [{ id: "file-2", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 88, app_id: null }]
+  });
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let deletedUrl = "";
+  globalThis.fetch = async input => {
+    deletedUrl = String(input);
+    return new Response(null, { status: 204 });
   };
   try {
-    const form = new FormData();
-    form.set("file", new Blob(["png"], { type: "image/png" }), "logo.png");
-    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
-      method: "POST",
-      headers: { "Origin": "https://lunar.example", "Cookie": cookie },
-      body: form
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/file-2", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
     }), env);
     assert.equal(response.status, 200);
-    const data = await response.json();
-    assert.equal(data.release.tag, "lunar-media");
-    assert.equal(data.asset.url, "https://github.com/example/lunar/releases/download/lunar-media/logo.png");
-    assert.equal(calls.length, 3);
-  } finally {
-    globalThis.fetch = originalFetch;
+    assert.ok(deletedUrl.endsWith("/repos/mazrouiradhwen12-art/lunar-apps/releases/assets/88"));
+    assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("DELETE FROM lunar_files")));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("GitHub deletion network failures mark the file for reconciliation", async () => {
+  const env = createEnv({
+    fileRows: [{ id: "file-3", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 99, app_id: null }]
+  });
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("network unavailable"); };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/file-3", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
+    }), env);
+    assert.equal(response.status, 502);
+    assert.ok(env.DB.executed.some(entry => entry.sql.includes("status='reconciliation'")));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("published catalog rejects Fedora/Nobara availability without an RPM even when Windows is packaged", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const manifest = {
+    id: "linux-without-rpm",
+    name: "Linux Without RPM",
+    version: "1.0.0",
+    category: "Utility",
+    shortDescription: "Manifest di prova.",
+    description: "Test manifest",
+    status: "published",
+    compatibility: {
+      windows: { available: true },
+      fedora: { available: true },
+      nobara: { available: true }
+    },
+    packages: {
+      windows: {
+        url: "https://downloads.example.test/windows.exe",
+        fileName: "windows.exe",
+        size: "1024",
+        sha256: "a".repeat(64)
+      },
+      rpm: {}
+    }
+  };
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: {
+      "Origin": "https://lunar.example",
+      "Cookie": cookie,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(manifest)
+  }), env);
+  assert.equal(response.status, 400);
+  assert.ok((await response.json()).error.includes("Fedora/Nobara"));
+  assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")), false);
+});
+
+test("published catalog rejects Windows availability without an EXE even when an RPM is packaged", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const manifest = {
+    id: "windows-without-exe",
+    name: "Windows Without EXE",
+    shortDescription: "Windows package validation test.",
+    version: "1.0.0",
+    category: "Utility",
+    description: "Test manifest",
+    status: "published",
+    compatibility: {
+      windows: { available: true },
+      fedora: { available: true },
+      nobara: { available: false }
+    },
+    packages: {
+      windows: {},
+      rpm: {
+        url: "https://downloads.example.test/package.rpm",
+        fileName: "package.rpm",
+        size: "1024",
+        sha256: "b".repeat(64)
+      }
+    }
+  };
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: {
+      "Origin": "https://lunar.example",
+      "Cookie": cookie,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(manifest)
+  }), env);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /Windows.*EXE/i);
+  assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")), false);
+});
+
+
+test("catalog rejects non-semver versions, unknown categories, and missing short descriptions", async () => {
+  const cases = [
+    { version: "v1.2", category: "Utility", shortDescription: "Descrizione breve." },
+    { version: "1.2.3", category: "Categoria inventata", shortDescription: "Descrizione breve." },
+    { version: "1.2.3", category: "Utility", shortDescription: " " }
+  ];
+  for (let index = 0; index < cases.length; index++) {
+    const env = createEnv();
+    const cookie = await login(env);
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "invalid-manifest-" + index,
+        name: "Invalid Manifest",
+        version: cases[index].version,
+        category: cases[index].category,
+        shortDescription: cases[index].shortDescription,
+        description: "Valid full description.",
+        status: "draft"
+      })
+    }), env);
+    assert.equal(response.status, 400);
+    assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")), false);
   }
+});
+
+test("catalog rejects non-numeric or non-positive package sizes", async () => {
+  for (const size of ["25 MB", "0", "-1", "1.5", null]) {
+    const env = createEnv();
+    const cookie = await login(env);
+    const manifest = {
+      id: "bad-size",
+      name: "Bad Size",
+      version: "1.0.0",
+      category: "Utility",
+      shortDescription: "Package size test.",
+      description: "Valid full description.",
+      status: "draft",
+      packages: {
+        windows: {
+          url: "https://downloads.example.test/setup.exe",
+          fileName: "setup.exe",
+          size,
+          sha256: "a".repeat(64)
+        }
+      }
+    };
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie, "Content-Type": "application/json" },
+      body: JSON.stringify(manifest)
+    }), env);
+    assert.equal(response.status, 400, "Invalid size should be rejected: " + String(size));
+  }
+});
+
+test("catalog rejects duplicate and unsupported architecture entries", async () => {
+  for (const architectures of [["x64", "amd64"], ["sparc"], ["x86_64", "x86_64"]]) {
+    const env = createEnv();
+    const cookie = await login(env);
+    const manifest = {
+      id: "duplicate-architectures",
+      name: "Duplicate Architectures",
+      version: "1.0.0",
+      category: "Utility",
+      shortDescription: "Architecture validation test.",
+      description: "Valid full description.",
+      status: "draft",
+      compatibility: { windows: { architectures } }
+    };
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie, "Content-Type": "application/json" },
+      body: JSON.stringify(manifest)
+    }), env);
+    assert.equal(response.status, 400);
+  }
+});
+
+test("manifest normalization removes placeholder guides and empty troubleshooting rows", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const manifest = {
+    id: "guide-cleanup",
+    name: "Guide Cleanup",
+    version: "1.0.0",
+    category: "Utility",
+    shortDescription: "Placeholder guide test.",
+    description: "Valid full description.",
+    status: "draft",
+    guides: {
+      windows: { instructions: "Coming soon..." },
+      wine: { instructions: "   " },
+      linuxGui: { instructions: "Install using the software center." },
+      terminal: { commands: ["COMING SOON", "sudo dnf install ./demo.rpm"] },
+      troubleshooting: [
+        { problem: "Coming soon", solution: "Coming soon" },
+        { problem: "Cannot start", solution: "Check dependencies" }
+      ]
+    }
+  };
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: { "Origin": "https://lunar.example", "Cookie": cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(manifest)
+  }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.manifest.guides.windows.instructions, "");
+  assert.equal(data.manifest.guides.wine.instructions, "");
+  assert.deepEqual(data.manifest.guides.terminal.commands, ["sudo dnf install ./demo.rpm"]);
+  assert.deepEqual(data.manifest.guides.troubleshooting, [{ problem: "Cannot start", solution: "Check dependencies" }]);
 });

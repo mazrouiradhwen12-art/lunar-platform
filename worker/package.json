@@ -8,7 +8,9 @@
     "db:apply": "wrangler d1 migrations apply lunar-db --remote",
     "db:apply:local": "wrangler d1 migrations apply lunar-db --local",
     "db:status": "wrangler d1 info lunar-db",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "db:apply:staging": "wrangler --config wrangler.staging.jsonc d1 migrations apply lunar-staging-db --remote",
+    "deploy:staging": "wrangler --config wrangler.staging.jsonc deploy"
   },
   "devDependencies": {
     "wrangler": "^4.158.0"

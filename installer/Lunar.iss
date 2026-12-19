@@ -1,5 +1,7 @@
 #define AppName "Lunar"
-#define AppVersion "2.0.0"
+#ifndef AppVersion
+  #define AppVersion "2.0.0"
+#endif
 #define AppPublisher "Lunar"
 #define AppExeName "Lunar.exe"
 
@@ -7,6 +9,9 @@
 AppId={{B1A34D19-7A80-4D7B-8B68-5A1D4B89C1F2}
 AppName={#AppName}
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductVersion={#AppVersion}.0
+VersionInfoProductTextVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 LicenseFile=Lunar-Terms.txt
 AppPublisherURL=https://github.com/mazrouiradhwen12-art/lunar-platform

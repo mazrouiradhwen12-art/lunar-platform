@@ -3,9 +3,6 @@
   const API = "/api";
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const platformNames = { windows: "Windows", linux: "Fedora / Nobara (RPM)" };
-  let apps = [];
-  let activeApp = null;
   let adminApps = [];
   let sessionReady = false;
   let toastTimer = 0;
@@ -21,36 +18,6 @@
       ? "Windows"
       : "Linux (la distribuzione non è rilevabile dal browser)";
   }
-  function storedPlatform() {
-    try {
-      const value = localStorage.getItem("lunar.platform");
-      return value === "windows" || value === "linux" ? value : detectPlatform();
-    } catch { return detectPlatform(); }
-  }
-  let globalPlatform = storedPlatform();
-  function readMap(key) {
-    try {
-      const value = JSON.parse(localStorage.getItem(key) || "{}");
-      if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-      return Object.fromEntries(Object.entries(value).filter(([id, platform]) =>
-        typeof id === "string" && (platform === "windows" || platform === "linux")));
-    } catch { return {}; }
-  }
-  function readFavorites() {
-    try {
-      const value = JSON.parse(localStorage.getItem("lunar.favorites") || "[]");
-      return new Set(Array.isArray(value) ? value.filter(x => typeof x === "string").slice(0, 1000) : []);
-    } catch { return new Set(); }
-  }
-  let appPlatforms = readMap("lunar.app-platforms");
-  let favorites = readFavorites();
-  function saveLocal() {
-    try {
-      localStorage.setItem("lunar.platform", globalPlatform);
-      localStorage.setItem("lunar.app-platforms", JSON.stringify(appPlatforms));
-      localStorage.setItem("lunar.favorites", JSON.stringify([...favorites]));
-    } catch { toast("Il browser non consente di salvare le preferenze locali."); }
-  }
   function toast(message) {
     const el = $("#toast");
     if (!el) return;
@@ -65,41 +32,17 @@
       return url.protocol === "https:" ? url.href : "";
     } catch { return ""; }
   }
-  function platformPackage(app, platform) {
-    const compatibility = app.compatibility || {};
-    const packages = app.packages || {};
-    const pkg = platform === "windows" ? packages.windows : packages.rpm;
-    const supported = platform === "windows"
-      ? compatibility.windows?.available === true
-      : (compatibility.fedora?.available === true || compatibility.nobara?.available === true);
-    const verified = /^[a-f0-9]{64}$/i.test(pkg?.sha256 || "");
-    return supported && pkg?.url && pkg?.fileName && verified && safeHttpUrl(pkg.url) ? pkg : null;
-  }
-  function appPreference(app) {
-    return appPlatforms[app.id] || globalPlatform;
-  }
-  function effectivePlatform(app) {
-    const preference = appPreference(app);
-    if (platformPackage(app, preference)) return preference;
-    const fallback = preference === "windows" ? "linux" : "windows";
-    if (platformPackage(app, fallback)) return fallback;
-    return preference;
-  }
-  function createIcon(app, sizeClass = "") {
-    const icon = document.createElement("div");
-    icon.className = "app-icon " + sizeClass;
-    const src = safeHttpUrl(app.graphics?.icon || app.icon || "");
-    if (src) {
-      const img = document.createElement("img");
-      img.src = src;
-      img.alt = "";
-      img.loading = "lazy";
-      img.onerror = () => { icon.textContent = (app.name || "L").slice(0, 1).toUpperCase(); };
-      icon.append(img);
-    } else {
-      icon.textContent = (app.name || "L").slice(0, 1).toUpperCase();
-    }
-    return icon;
+  function safeLunarDownloadUrl(file, platform) {
+    try {
+      const sha256 = String(file?.sha256 || "").toLowerCase();
+      if (!/^[a-f0-9]{64}$/.test(sha256)) return "";
+      const url = new URL(file.url);
+      if (url.protocol !== "https:" || url.origin !== location.origin
+        || url.username || url.password || url.hash
+        || url.pathname !== "/download/lunar/" + platform
+        || url.search !== "?sha256=" + sha256) return "";
+      return url.href;
+    } catch { return ""; }
   }
   function routeTo(name) {
     location.hash = name;
@@ -180,8 +123,8 @@
 
     try {
       const data = await api("/downloads/lunar");
-      const configure = (element, file, label) => {
-        const url = safeHttpUrl(file?.url || "");
+      const configure = (element, file, label, platform) => {
+        const url = safeLunarDownloadUrl(file, platform);
         const checksumValid = /^[a-f0-9]{64}$/i.test(file?.sha256 || "");
         if (!element || !url || !checksumValid) return false;
         element.href = url;
@@ -193,8 +136,8 @@
         element.textContent = label + (file.version ? " · " + file.version : "");
         return true;
       };
-      const windowsReady = configure(windows, data.windows, "Scarica Lunar per Windows");
-      const rpmReady = configure(rpm, data.rpm, "Scarica Lunar per Fedora / Nobara");
+      const windowsReady = configure(windows, data.windows, "Scarica Lunar per Windows", "windows");
+      const rpmReady = configure(rpm, data.rpm, "Scarica Lunar per Fedora / Nobara", "rpm");
       const version = data.version ? "Release " + data.version + "." : "Release verificata.";
       if (windowsReady && rpmReady) {
         if (status) status.textContent = version + " Installer Windows e pacchetto RPM disponibili.";
@@ -211,281 +154,12 @@
     }
   }
 
-  async function loadCatalog(force = false) {
-    if (apps.length && !force) { renderStore(); return; }
-    const status = $("#storeStatus");
-    if (status) status.textContent = "Caricamento catalogo…";
-    try {
-      const response = await fetch(API + "/catalog", { headers: { "Accept": "application/json" }, cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const data = await response.json();
-      apps = Array.isArray(data.apps) ? data.apps : [];
-      populateCategories();
-      renderStore();
-      if (status) status.textContent = apps.length + (apps.length === 1 ? " applicazione pubblicata." : " applicazioni pubblicate.");
-    } catch (error) {
-      if (status) status.textContent = "Catalogo non disponibile al momento. " + (apps.length ? "Mostro i dati già caricati." : "Riprova più tardi.");
-      if (apps.length) renderStore();
-    }
-    const summary = $("#systemSummary");
-    if (summary) summary.textContent = "Sistema rilevato: " + detectedPlatformLabel() + " · Pacchetto selezionato: " + platformNames[globalPlatform];
-  }
-  function populateCategories() {
-    const select = $("#categoryFilter");
-    if (!select) return;
-    const previous = select.value;
-    const categories = [...new Set(apps.map(app => app.category).filter(Boolean))].sort((a,b) => a.localeCompare(b, "it"));
-    select.replaceChildren(new Option("Tutte le categorie", ""));
-    categories.forEach(category => select.add(new Option(category, category)));
-    if (categories.includes(previous)) select.value = previous;
-  }
-  function renderStore() {
-    const grid = $("#storeGrid");
-    if (!grid) return;
-    const query = ($("#storeSearch")?.value || "").trim().toLocaleLowerCase("it");
-    const category = $("#categoryFilter")?.value || "";
-    const filter = $("#storeFilter")?.value || "all";
-    const shown = apps.filter(app => {
-      const searchable = [app.name, app.developer, app.category, app.subtitle, app.shortDescription, app.description].join(" ").toLocaleLowerCase("it");
-      if (query && !searchable.includes(query)) return false;
-      if (category && app.category !== category) return false;
-      if (filter === "favorites" && !favorites.has(app.id)) return false;
-      if (filter === "available" && !platformPackage(app, effectivePlatform(app))) return false;
-      return true;
-    });
-    grid.replaceChildren();
-    if (!shown.length) {
-      const empty = document.createElement("div");
-      empty.className = "empty-state";
-      empty.textContent = apps.length ? "Nessuna applicazione corrisponde ai filtri." : "Non ci sono ancora applicazioni pubblicate nel catalogo.";
-      grid.append(empty);
-      return;
-    }
-    for (const app of shown) grid.append(createAppCard(app));
-  }
-  function createAppCard(app) {
-    const card = document.createElement("article");
-    card.className = "app-card";
-    applyAppPalette(card, app);
-    const head = document.createElement("div");
-    head.className = "app-card-head";
-    head.append(createIcon(app));
-    const label = document.createElement("div");
-    const title = document.createElement("h3");
-    title.textContent = app.name || "Applicazione";
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.textContent = [app.category, app.version ? "v" + app.version : "", app.developer].filter(Boolean).join(" · ");
-    label.append(title, meta);
-    head.append(label);
-    card.append(head);
-    const description = document.createElement("p");
-    description.textContent = app.shortDescription || app.subtitle || app.description || "Nessuna descrizione disponibile.";
-    card.append(description);
-    const footer = document.createElement("div");
-    footer.className = "app-card-footer";
-    const platform = effectivePlatform(app);
-    const pkg = platformPackage(app, platform);
-    const install = document.createElement("a");
-    install.className = "button button-green";
-    install.textContent = pkg ? "INSTALLA PER " + (platform === "windows" ? "WINDOWS" : "FEDORA / NOBARA") : "NON DISPONIBILE";
-    install.href = pkg ? safeHttpUrl(pkg.url) : "#";
-    if (pkg) { install.target = "_blank"; install.rel = "noopener noreferrer"; }
-    else { install.classList.add("is-disabled"); install.setAttribute("aria-disabled", "true"); install.addEventListener("click", e => e.preventDefault()); }
-    const favorite = document.createElement("button");
-    favorite.className = "button button-outline";
-    favorite.type = "button";
-    favorite.setAttribute("aria-label", favorites.has(app.id) ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti");
-    favorite.textContent = favorites.has(app.id) ? "♥" : "♡";
-    favorite.addEventListener("click", () => {
-      if (favorites.has(app.id)) favorites.delete(app.id); else favorites.add(app.id);
-      saveLocal(); renderStore();
-    });
-    footer.append(install, favorite);
-    card.append(footer);
-    const secondary = document.createElement("button");
-    secondary.className = "other-system";
-    secondary.type = "button";
-    secondary.textContent = "Non è il tuo sistema?";
-    secondary.addEventListener("click", () => openPlatformModal(app));
-    card.append(secondary);
-    card.addEventListener("dblclick", () => openDetails(app));
-    title.addEventListener("click", () => openDetails(app));
-    title.classList.add("clickable-title");
-    return card;
-  }
-  function openPlatformModal(app) {
-    activeApp = app;
-    $("#platformChoice").value = appPreference(app);
-    $("#platformScope").value = "app";
-    refreshAvailability();
-    $("#platformModal").classList.add("show");
-    $("#platformModal").setAttribute("aria-hidden", "false");
-  }
-  function refreshAvailability() {
-    if (!activeApp) return;
-    const platform = $("#platformChoice").value;
-    const pkg = platformPackage(activeApp, platform);
-    $("#platformAvailability").textContent = pkg
-      ? "Pacchetto pubblicato e verificabile: " + pkg.fileName + (pkg.version ? " · versione " + pkg.version : "") + "."
-      : "Non risulta un pacchetto pubblicato e verificabile per " + platformNames[platform] + ". La scelta verrà salvata, ma Lunar non mostrerà un download inesistente.";
-  }
-  $("#platformChoice")?.addEventListener("change", refreshAvailability);
-  $("#confirmPlatform")?.addEventListener("click", () => {
-    if (!activeApp) return;
-    const platform = $("#platformChoice").value;
-    if ($("#platformScope").value === "global") {
-      globalPlatform = platform;
-      localStorage.setItem("lunar.platform", platform);
-    } else {
-      appPlatforms[activeApp.id] = platform;
-    }
-    saveLocal();
-    closeModals();
-    renderStore();
-    toast("Preferenza aggiornata.");
-  });
-  function closeModals() {
-    $$(".modal").forEach(modal => {
-      modal.classList.remove("show");
-      modal.setAttribute("aria-hidden", "true");
-    });
-  }
-  $$("[data-close-modal]").forEach(button => button.addEventListener("click", closeModals));
-  $$(".modal").forEach(modal => modal.addEventListener("click", event => { if (event.target === modal) closeModals(); }));
-  $("#storeSearch")?.addEventListener("input", renderStore);
-  $("#categoryFilter")?.addEventListener("change", renderStore);
-  $("#storeFilter")?.addEventListener("change", renderStore);
-
-  function openDetails(app) {
-    activeApp = app;
-    const root = $("#appDetail");
-    root.replaceChildren();
-    $("#detailModal .modal-card").dataset.palette = validPalette(app.graphics?.palette);
-    const bannerUrl = safeHttpUrl(app.graphics?.banner || app.graphics?.cover || "");
-    if (bannerUrl) {
-      const banner = document.createElement("img");
-      banner.className = "detail-banner";
-      banner.src = bannerUrl;
-      banner.alt = "";
-      root.append(banner);
-    }
-    const head = document.createElement("div");
-    head.className = "detail-head";
-    head.append(createIcon(app));
-    const identity = document.createElement("div");
-    const h = document.createElement("h2");
-    h.id = "detailTitle";
-    h.textContent = app.name;
-    const meta = document.createElement("div");
-    meta.className = "detail-meta";
-    meta.textContent = [app.developer, app.category, app.version ? "v" + app.version : ""].filter(Boolean).join(" · ");
-    identity.append(h, meta);
-    head.append(identity);
-    root.append(head);
-    const summary = document.createElement("p");
-    summary.textContent = app.description || app.shortDescription || "Nessuna descrizione disponibile.";
-    root.append(summary);
-    const addList = (title, items) => {
-      if (!Array.isArray(items) || !items.length) return;
-      const section = document.createElement("section");
-      section.className = "detail-section";
-      const h3 = document.createElement("h3"); h3.textContent = title;
-      const ul = document.createElement("ul");
-      items.forEach(item => { const li = document.createElement("li"); li.textContent = item; ul.append(li); });
-      section.append(h3, ul); root.append(section);
-    };
-    addList("Funzionalità", app.features);
-    addList("Requisiti", app.requirements);
-    const compatibility = app.compatibility || {};
-    const compatibilitySection = document.createElement("section");
-    compatibilitySection.className = "detail-section";
-    const compatibilityTitle = document.createElement("h3");
-    compatibilityTitle.textContent = "Compatibilità";
-    const compatibilityList = document.createElement("ul");
-    for (const [label, key] of [["Windows", "windows"], ["Fedora", "fedora"], ["Nobara", "nobara"]]) {
-      const entry = compatibility[key] || {};
-      const li = document.createElement("li");
-      li.textContent = label + ": " + (entry.available ? "Disponibile" : "Non pubblicato")
-        + (entry.minimumVersion ? " · versione minima " + entry.minimumVersion : "")
-        + (Array.isArray(entry.architectures) && entry.architectures.length ? " · " + entry.architectures.join(", ") : "");
-      compatibilityList.append(li);
-    }
-    compatibilitySection.append(compatibilityTitle, compatibilityList);
-    root.append(compatibilitySection);
-    const packages = app.packages || {};
-    const packageRows = [["Windows", packages.windows], ["RPM", packages.rpm]].filter(([label, pkg]) => pkg?.fileName);
-    if (packageRows.length) {
-      const section = document.createElement("section");
-      section.className = "detail-section";
-      const h3 = document.createElement("h3"); h3.textContent = "Pacchetti";
-      const ul = document.createElement("ul");
-      packageRows.forEach(([label, pkg]) => {
-        const li = document.createElement("li");
-        li.textContent = label + ": " + pkg.fileName + (pkg.size ? " · " + pkg.size : "") + (pkg.version ? " · v" + pkg.version : "");
-        ul.append(li);
-      });
-      section.append(h3, ul); root.append(section);
-    }
-    const guides = app.guides || {};
-    const guideList = [
-      ["Guida Windows", guides.windows?.instructions],
-      ["Guida tramite Wine", guides.wine?.instructions],
-      ["Guida grafica Linux", guides.linuxGui?.instructions]
-    ].filter(x => x[1]);
-    guideList.forEach(([title, text]) => {
-      const section = document.createElement("section"); section.className = "detail-section";
-      const h3 = document.createElement("h3"); h3.textContent = title;
-      const p = document.createElement("p"); p.textContent = text;
-      section.append(h3, p); root.append(section);
-    });
-    const commands = guides.terminal?.commands;
-    if (Array.isArray(commands) && commands.length) {
-      const section = document.createElement("section"); section.className = "detail-section";
-      const h3 = document.createElement("h3"); h3.textContent = "Istruzioni terminale";
-      const pre = document.createElement("pre"); pre.textContent = commands.join("\n");
-      section.append(h3, pre); root.append(section);
-    }
-    const problems = Array.isArray(guides.troubleshooting) ? guides.troubleshooting : [];
-    if (problems.length) {
-      const section = document.createElement("section"); section.className = "detail-section";
-      const h3 = document.createElement("h3"); h3.textContent = "Problemi comuni";
-      const list = document.createElement("ul");
-      problems.forEach(item => {
-        const li = document.createElement("li");
-        li.textContent = typeof item === "string" ? item : [item.problem, item.solution].filter(Boolean).join(" — ");
-        list.append(li);
-      });
-      section.append(h3, list); root.append(section);
-    }
-    addList("Cronologia versioni", app.changelog);
-    const screenshots = (app.graphics?.screenshots || []).map(safeHttpUrl).filter(Boolean);
-    if (screenshots.length) {
-      const section = document.createElement("section"); section.className = "detail-section";
-      const h3 = document.createElement("h3"); h3.textContent = "Screenshot";
-      const row = document.createElement("div"); row.className = "detail-screens";
-      screenshots.forEach(src => { const img = document.createElement("img"); img.src = src; img.alt = "Screenshot di " + app.name; img.loading = "lazy"; row.append(img); });
-      section.append(h3, row); root.append(section);
-    }
-    const action = document.createElement("div"); action.className = "modal-actions";
-    const system = effectivePlatform(app), pkg = platformPackage(app, system);
-    if (pkg) {
-      const link = document.createElement("a"); link.className = "button button-green"; link.href = safeHttpUrl(pkg.url);
-      link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "Scarica per " + platformNames[system]; action.append(link);
-    }
-    const alt = document.createElement("button"); alt.className = "button button-outline"; alt.textContent = "Non è il tuo sistema?"; alt.addEventListener("click", () => { closeModals(); openPlatformModal(app); }); action.append(alt);
-    root.append(action);
-    $("#detailModal").classList.add("show");
-    $("#detailModal").setAttribute("aria-hidden", "false");
-  }
-
   function renderSystemInfo() {
     const root = $("#systemInfo");
     if (!root || root.childElementCount) return;
     const ua = navigator.userAgent || "Non disponibile";
     const rows = [
       ["Sistema rilevato", detectedPlatformLabel()],
-      ["Pacchetto preferito", platformNames[globalPlatform]],
       ["Browser / ambiente", ua.slice(0, 150)],
       ["Architettura", navigator.userAgentData?.architecture || "Non esposta dal browser"],
       ["Memorizzazione", "Locale su questo dispositivo"]
@@ -547,10 +221,74 @@
       const data = await api("/admin/apps");
       adminApps = Array.isArray(data.apps) ? data.apps : [];
       renderAdminApps();
+      await loadFileDashboard();
     } catch (error) {
       toast(error.message);
     }
   }
+  async function loadFileDashboard() {
+    const root = $("#fileDashboardList");
+    if (!root) return;
+    root.textContent = "Caricamento archivio…";
+    try {
+      const data = await api("/admin/files");
+      root.replaceChildren();
+      const files = Array.isArray(data.files) ? data.files : [];
+      if (!files.length) {
+        root.textContent = "Nessun file caricato tramite il nuovo archivio Lunar.";
+        return;
+      }
+      files.forEach(file => {
+        const card = document.createElement("article");
+        card.className = "release-item";
+        const title = document.createElement("h3");
+        title.textContent = file.file_name || "File senza nome";
+        const details = document.createElement("p");
+        details.textContent = [
+          file.file_kind,
+          file.platform || "media",
+          file.app_id ? "app " + file.app_id : "",
+          formatBytes(Number(file.size_bytes)),
+          Number(file.download_count || 0) + " download",
+          file.last_downloaded_at ? "ultimo " + new Date(file.last_downloaded_at).toLocaleString("it-IT") : "mai scaricato",
+          file.status
+        ].filter(Boolean).join(" · ");
+        card.append(title, details);
+        if (file.reconciliation_error) {
+          const warning = document.createElement("p");
+          warning.className = "form-message";
+          warning.textContent = "Da riconciliare: " + file.reconciliation_error;
+          card.append(warning);
+        }
+        const actions = document.createElement("div");
+        actions.className = "admin-actions";
+        const remove = document.createElement("button");
+        remove.className = "danger";
+        remove.type = "button";
+        remove.textContent = file.status === "reconciliation" ? "Riprova eliminazione" : "Elimina file";
+        remove.addEventListener("click", async () => {
+          if (!confirm("Eliminare " + file.file_name + " dal repository GitHub?")) return;
+          remove.disabled = true;
+          try {
+            await api("/admin/files/" + encodeURIComponent(file.id), { method: "DELETE" });
+            await loadFileDashboard();
+            toast("Archivio aggiornato.");
+          } catch (error) {
+            toast(error.message);
+            remove.disabled = false;
+            await loadFileDashboard();
+          }
+        });
+        actions.append(remove);
+        card.append(actions);
+        root.append(card);
+      });
+    } catch (error) {
+      root.textContent = error.message || "Archivio non disponibile.";
+    }
+  }
+  $("#loadFiles")?.addEventListener("click", loadFileDashboard);
+
   function renderAdminApps() {
     const list = $("#adminAppList");
     list.replaceChildren();
@@ -615,6 +353,8 @@
       setField(form, prefix + "Size", platform?.size);
       setField(form, prefix + "Sha", platform?.sha256);
       setField(form, prefix + "Release", platform?.releaseUrl);
+      setField(form, prefix + "ReleaseTag", platform?.releaseTag);
+      setField(form, prefix + "AssetId", platform?.assetId);
     }
     const guides = app.guides || {};
     setField(form, "guideWindows", guides.windows?.instructions);
@@ -641,9 +381,6 @@
   function validPalette(value) {
     const allowed = ["lunar", "ocean", "forest", "sunset", "violet", "graphite", "rose", "amber"];
     return allowed.includes(value) ? value : "lunar";
-  }
-  function applyAppPalette(element, app) {
-    if (element) element.dataset.palette = validPalette(app?.graphics?.palette);
   }
   function resetAccordionState() {
     $$(".editor-accordion").forEach((section, index) => { section.open = index === 0; });
@@ -686,12 +423,32 @@
     }
   }
   $$("[data-media-url]").forEach(field => field.addEventListener("input", refreshMediaPreviews));
+  function uploadRawImage(file, tag, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", API + "/admin/github/image");
+      xhr.withCredentials = true;
+      xhr.setRequestHeader("Content-Type", file.type);
+      xhr.setRequestHeader("X-Lunar-File-Name", file.name);
+      xhr.setRequestHeader("X-Lunar-Release-Tag", tag);
+      xhr.upload.onprogress = event => {
+        if (event.lengthComputable && onProgress) onProgress(Math.round(event.loaded / event.total * 100));
+      };
+      xhr.onerror = () => reject(new Error("Connessione interrotta durante il caricamento dell'immagine."));
+      xhr.onload = () => {
+        let result = {};
+        try { result = JSON.parse(xhr.responseText || "{}"); } catch {}
+        if (xhr.status < 200 || xhr.status >= 300) return reject(new Error(result.error || "Caricamento immagine non riuscito: HTTP " + xhr.status));
+        resolve(result);
+      };
+      xhr.send(file);
+    });
+  }
   async function uploadMedia(input) {
     const files = [...(input.files || [])];
     if (!files.length) return;
-    const tag = $("#imageReleaseTag")?.value || "";
+    const tag = $("#imageReleaseTag")?.value || "lunar-media";
     const status = $("#imageUploadMessage");
-    if (!tag) $("#imageReleaseTag").value = "lunar-media";
     const target = input.dataset.imageTarget;
     input.disabled = true;
     try {
@@ -699,10 +456,9 @@
         if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type) || !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
           throw new Error("Formato non supportato: usa PNG, JPG, WEBP o GIF.");
         }
-        if (file.size < 1 || file.size > 10 * 1024 * 1024) {
-          throw new Error("Ogni immagine deve pesare al massimo 10 MB.");
+        if (file.size < 12 || file.size > 10 * 1024 * 1024) {
+          throw new Error("Ogni immagine deve pesare da 12 byte a 10 MB.");
         }
-        // Anteprima locale immediata, indipendente dal caricamento GitHub.
         const localUrl = URL.createObjectURL(file);
         if (target === "screenshots") {
           const preview = document.createElement("img");
@@ -715,11 +471,10 @@
           const preview = previewId ? $("#" + previewId) : null;
           if (preview) { preview.src = localUrl; preview.hidden = false; }
         }
-        status.textContent = "Anteprima pronta · caricamento online di " + file.name + "…";
-        const payload = new FormData();
-        payload.set("tag", tag);
-        payload.set("file", file, file.name);
-        const result = await api("/admin/github/image", { method: "POST", body: payload });
+        status.textContent = "Anteprima pronta · caricamento online di " + file.name + "… 0%";
+        const result = await uploadRawImage(file, tag, percent => {
+          status.textContent = "Caricamento immagine su GitHub… " + percent + "%";
+        });
         const url = safeHttpUrl(result.asset?.url || "");
         if (!url) throw new Error("GitHub non ha restituito un URL HTTPS valido.");
         const form = $("#appEditor");
@@ -730,7 +485,9 @@
           setField(form, target, url);
         }
         refreshMediaPreviews();
+        URL.revokeObjectURL(localUrl);
         status.textContent = "Caricata e salvata online: " + file.name;
+        await loadFileDashboard();
       }
       toast(files.length === 1 ? "Immagine caricata e collegata." : "Immagini caricate e collegate.");
     } catch (error) {
@@ -764,7 +521,8 @@
     const pkg = prefix => ({
       url: get(prefix + "Url"), fileName: get(prefix + "File"), size: get(prefix + "Size"),
       sha256: get(prefix + "Sha").toLowerCase(), releaseUrl: get(prefix + "Release"),
-      version: get("version"), architectures: prefix === "windows" ? csv(get("windowsArch")) : csv(get("fedoraArch") + "," + get("nobaraArch"))
+      version: get("version"), releaseTag: get(prefix + "ReleaseTag"), assetId: Number(get(prefix + "AssetId")) || null,
+      architectures: prefix === "windows" ? csv(get("windowsArch")) : csv(get("fedoraArch") + "," + get("nobaraArch"))
     });
     const os = (name, modes) => ({
       available: bool(name + "Available"),
@@ -800,50 +558,92 @@
     const editing = Boolean(form.elements.namedItem("id").value);
     const endpoint = editing ? "/admin/apps/" + encodeURIComponent(manifest.id) : "/admin/apps";
     try {
-      await api(endpoint, { method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(manifest) });
-      message.textContent = "Applicazione salvata correttamente.";
+      const saved = await api(endpoint, { method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(manifest) });
+      setField(form, "id", saved.id || manifest.id);
+      message.textContent = "Applicazione salvata correttamente. Ora puoi caricare i pacchetti nella sezione 05.";
       await loadAdminApps();
-      const publicChanged = await fetch(API + "/catalog", { cache: "no-store" });
-      if (publicChanged.ok) { const data = await publicChanged.json(); apps = data.apps || []; }
       toast("Catalogo aggiornato.");
-      switchAdminTab("apps");
+      switchAdminTab("editor");
     } catch (error) { message.textContent = error.message; }
   });
   async function archiveApp(app) {
-    if (!confirm("Archiviare " + app.name + "? Non verrà più mostrata nello Store pubblico.")) return;
+    if (!confirm("Archiviare " + app.name + "? Non sarà più visibile nel catalogo pubblico.")) return;
     try {
       await api("/admin/apps/" + encodeURIComponent(app.id), { method: "DELETE" });
       await loadAdminApps(); toast("Applicazione archiviata.");
     } catch (error) { toast(error.message); }
   }
-  $("#releaseUploadForm")?.addEventListener("submit", async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const message = $("#uploadMessage");
-    const file = form.elements.namedItem("file")?.files?.[0];
-    if (!file) {
-      message.textContent = "Seleziona prima un file EXE o RPM.";
+  async function uploadPackageFile(file, platform, input) {
+    const form = $("#appEditor");
+    const appId = String(form.elements.namedItem("id")?.value || "").trim();
+    const status = $("#" + (platform === "windows" ? "windowsUploadMessage" : "rpmUploadMessage"));
+    if (!appId) {
+      status.textContent = "Salva prima l'applicazione come bozza. Poi potrai caricare il pacchetto.";
+      input.value = "";
       return;
     }
-    if (file.size < 1 || file.size > 75 * 1024 * 1024) {
-      message.textContent = "Il file deve avere dimensione compresa tra 1 byte e 75 MB.";
+    const expectedExtension = platform === "windows" ? /\.exe$/i : /\.rpm$/i;
+    if (!expectedExtension.test(file.name)) {
+      status.textContent = platform === "windows" ? "Seleziona un file .exe." : "Seleziona un file .rpm.";
+      input.value = "";
       return;
     }
-    message.textContent = "Caricamento su GitHub in corso…";
-    const submit = form.querySelector('button[type="submit"]');
-    submit.disabled = true;
+    if (file.size < 4 || file.size > 75 * 1024 * 1024) {
+      status.textContent = "Il file deve pesare da 4 byte a 75 MB.";
+      input.value = "";
+      return;
+    }
+    input.disabled = true;
+    const submit = $("#appEditor button[type=submit]");
+    if (submit) submit.disabled = true;
     try {
-      const result = await api("/admin/github/upload", { method: "POST", body: new FormData(form) });
-      const asset = result.asset || {};
-      message.textContent = "Caricato: " + asset.name + " · SHA-256 " + (asset.sha256 || "non restituito") + ". Apri l'asset nell'elenco per associarlo a un'app.";
-      form.reset();
-      await loadGithubReleases();
+      status.textContent = "Invio sicuro al Worker… 0%";
+      await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", API + "/admin/github/upload");
+        xhr.withCredentials = true;
+        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+        xhr.setRequestHeader("X-Lunar-App-Id", appId);
+        xhr.setRequestHeader("X-Lunar-Platform", platform);
+        xhr.setRequestHeader("X-Lunar-File-Name", file.name);
+        xhr.upload.onprogress = event => {
+          if (event.lengthComputable) status.textContent = "Caricamento su GitHub… " + Math.round(event.loaded / event.total * 100) + "%";
+        };
+        xhr.onerror = () => reject(new Error("Connessione interrotta durante il caricamento."));
+        xhr.onload = () => {
+          let result = {};
+          try { result = JSON.parse(xhr.responseText || "{}"); } catch {}
+          if (xhr.status < 200 || xhr.status >= 300) return reject(new Error(result.error || "Upload non riuscito: HTTP " + xhr.status));
+          resolve(result);
+        };
+        xhr.send(file);
+      }).then(async result => {
+        const asset = result.asset || {};
+        const prefix = platform === "windows" ? "windows" : "rpm";
+        setField(form, prefix + "Url", asset.url || "");
+        setField(form, prefix + "File", asset.fileName || asset.name || file.name);
+        setField(form, prefix + "Size", String(asset.size || file.size));
+        setField(form, prefix + "Sha", asset.sha256 || "");
+        setField(form, prefix + "Release", result.release?.url || "");
+        setField(form, prefix + "ReleaseTag", asset.releaseTag || "");
+        setField(form, prefix + "AssetId", String(asset.id || ""));
+        status.textContent = "Caricato e verificato dal Worker: " + file.name + " · SHA-256 calcolato sul flusso e confrontato con GitHub.";
+        await loadAdminApps();
+        await loadFileDashboard();
+        toast("Pacchetto caricato e associato all'app.");
+      });
     } catch (error) {
-      message.textContent = error.message;
+      status.textContent = error.message || "Caricamento non riuscito.";
     } finally {
-      submit.disabled = false;
+      input.disabled = false;
+      input.value = "";
+      if (submit) submit.disabled = false;
     }
-  });
+  }
+  $$("[data-package-upload]").forEach(input => input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (file) uploadPackageFile(file, input.dataset.packageUpload, input);
+  }));
   $("#loadReleases")?.addEventListener("click", loadGithubReleases);
   async function loadGithubReleases() {
     const root = $("#releaseList");
@@ -865,27 +665,24 @@
         const desc = document.createElement("p"); desc.textContent = release.tag + " · " + (release.publishedAt ? new Date(release.publishedAt).toLocaleDateString("it-IT") : "data non disponibile");
         const assets = document.createElement("div"); assets.className = "release-assets";
         (release.assets || []).forEach(asset => {
-          const btn = document.createElement("button"); btn.type = "button"; btn.textContent = asset.name + " · " + formatBytes(asset.size);
+          if (!/\.(png|jpe?g|webp|gif)$/i.test(asset.name)) {
+            const label = document.createElement("span");
+            label.className = "release-asset-label";
+            label.textContent = asset.name + " · " + formatBytes(asset.size) + " · pacchetto";
+            assets.append(label);
+            return;
+          }
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = asset.name + " · " + formatBytes(asset.size);
           btn.addEventListener("click", () => {
-            // Keep the editor contents so Windows and RPM assets can be selected in sequence; images can be attached here too.
             switchAdminTab("editor");
             const form = $("#appEditor");
-            if (/\.(png|jpe?g|webp|gif)$/i.test(asset.name)) {
-              const target = $("#mediaAssetTarget")?.value || "icon";
-              if (target === "screenshots") setField(form, "screenshots", [...lines(form.elements.namedItem("screenshots").value), asset.url].slice(0,12).join("\n"));
-              else setField(form, target, asset.url);
-              refreshMediaPreviews();
-              toast("Immagine collegata: " + target + ".");
-              return;
-            }
-            setField(form, "version", release.tag.replace(/^v/i, ""));
-            setField(form, "changelog", "Release GitHub: " + release.url);
-            if (/\.exe$/i.test(asset.name)) {
-              setField(form, "windowsUrl", asset.url); setField(form, "windowsFile", asset.name); setField(form, "windowsSha", asset.sha256); setField(form, "windowsRelease", release.url); setField(form, "windowsAvailable", true);
-            } else if (/\.rpm$/i.test(asset.name)) {
-              setField(form, "rpmUrl", asset.url); setField(form, "rpmFile", asset.name); setField(form, "rpmSha", asset.sha256); setField(form, "rpmRelease", release.url); setField(form, "fedoraAvailable", true); setField(form, "nobaraAvailable", true);
-            }
-            toast("Release associata al modulo app: completa gli altri campi.");
+            const target = $("#mediaAssetTarget")?.value || "icon";
+            if (target === "screenshots") setField(form, "screenshots", [...lines(form.elements.namedItem("screenshots").value), asset.url].slice(0,12).join("\n"));
+            else setField(form, target, asset.url);
+            refreshMediaPreviews();
+            toast("Immagine collegata: " + target + ".");
           });
           assets.append(btn);
         });

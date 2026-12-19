@@ -1,3 +1,6 @@
+import { lunarMetadata, releaseDownload } from "./release-proxy.js";
+const GH_OWNER = "mazrouiradhwen12-art";
+const GH_REPO = "lunar-platform";
 const encoder = new TextEncoder();
 const COOKIE = "lunar_admin";
 const SESSION_SECONDS = 8 * 60 * 60;
@@ -77,6 +80,43 @@ function validHttps(value) {
   if (!value) return true;
   try { return new URL(value).protocol === "https:"; } catch { return false; }
 }
+const APP_CATEGORIES = new Set([
+  "Produttività", "Giochi", "Grafica e design", "Multimedia", "Internet",
+  "Sviluppo", "Sistema", "Sicurezza", "Istruzione", "Utility", "Altro"
+]);
+const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+const ARCH_ALIASES = new Map([
+  ["x64", "x86_64"], ["amd64", "x86_64"], ["x86_64", "x86_64"],
+  ["arm64", "aarch64"], ["aarch64", "aarch64"], ["x86", "x86"]
+]);
+function numericBytes(value) {
+  if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? value : 0;
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+    const number = Number(value.trim());
+    return Number.isSafeInteger(number) && number > 0 ? number : 0;
+  }
+  return 0;
+}
+function normalizeArchitectures(value) {
+  return safeArray(value, 8).map(item => {
+    const raw = safeText(item, 30).toLowerCase();
+    return ARCH_ALIASES.get(raw) || raw;
+  });
+}
+function hasUniqueAllowedArchitectures(value) {
+  if (!Array.isArray(value)) return false;
+  const canonical = value.map(item => ARCH_ALIASES.get(String(item).trim().toLowerCase()) || String(item).trim().toLowerCase());
+  return canonical.every(item => ["x86_64", "aarch64", "x86"].includes(item))
+    && new Set(canonical).size === canonical.length;
+}
+function isSemver(value) {
+  return typeof value === "string" && SEMVER_PATTERN.test(value);
+}
+function isPlaceholder(value) {
+  const clean = safeText(value, 12000);
+  return !clean || /^(coming\s+soon|da\s+definire|in\s+arrivo|tbd|todo)(?:[.!…\s]*)$/i.test(clean);
+}
+
 function normalizeManifest(input, id) {
   const m = input && typeof input === "object" ? input : {};
   const packages = m.packages && typeof m.packages === "object" ? m.packages : {};
@@ -91,11 +131,13 @@ function normalizeManifest(input, id) {
     return {
       url: safeText(p.url, 1000),
       fileName: safeText(p.fileName, 180),
-      size: safeText(p.size, 40),
+      size: numericBytes(p.size),
       sha256: safeText(p.sha256, 64).toLowerCase(),
-      version: safeText(p.version, 40),
+      version: safeText(p.version || m.version, 40),
       releaseUrl: safeText(p.releaseUrl, 1000),
-      architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30))
+      releaseTag: safeText(p.releaseTag, 90),
+      assetId: Number.isSafeInteger(Number(p.assetId)) && Number(p.assetId) > 0 ? Number(p.assetId) : null,
+      architectures: normalizeArchitectures(p.architectures)
     };
   };
   const cleanCompatibility = value => {
@@ -103,20 +145,21 @@ function normalizeManifest(input, id) {
     return {
       available: p.available === true,
       minimumVersion: safeText(p.minimumVersion, 60),
-      architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30)),
+      architectures: normalizeArchitectures(p.architectures),
       installModes: safeArray(p.installModes, 8).map(v => safeText(v, 40))
     };
   };
   const cleanTextGuide = value => {
     const guide = value && typeof value === "object" ? value : {};
-    return { instructions: safeText(guide.instructions, 12000) };
+    const instructions = safeText(guide.instructions, 12000);
+    return { instructions: isPlaceholder(instructions) ? "" : instructions };
   };
   const terminal = guides.terminal && typeof guides.terminal === "object" ? guides.terminal : {};
   const cleanTroubleshooting = safeArray(guides.troubleshooting, 30).map(entry => {
     if (typeof entry === "string") return { problem: safeText(entry, 500), solution: "" };
     const item = entry && typeof entry === "object" ? entry : {};
     return { problem: safeText(item.problem, 500), solution: safeText(item.solution, 1500) };
-  });
+  }).filter(item => item.problem && !isPlaceholder(item.problem));
   return {
     id,
     name: safeText(m.name, 120),
@@ -146,7 +189,7 @@ function normalizeManifest(input, id) {
       windows: cleanTextGuide(guides.windows),
       wine: cleanTextGuide(guides.wine),
       linuxGui: cleanTextGuide(guides.linuxGui),
-      terminal: { commands: safeArray(terminal.commands, 30).map(v => safeText(v, 1000)) },
+      terminal: { commands: safeArray(terminal.commands, 30).map(v => safeText(v, 1000)).filter(v => !isPlaceholder(v)) },
       troubleshooting: cleanTroubleshooting
     },
     changelog: safeArray(m.changelog, 30).map(v => safeText(v, 500)),
@@ -156,6 +199,20 @@ function normalizeManifest(input, id) {
   };
 }
 function isSafeManifest(m) {
+  if (!m.name || !isSemver(m.version) || !APP_CATEGORIES.has(m.category) || !m.shortDescription) return false;
+  const architectureLists = [
+    m.packages.windows.architectures, m.packages.rpm.architectures,
+    m.compatibility.windows.architectures, m.compatibility.fedora.architectures,
+    m.compatibility.nobara.architectures
+  ];
+  if (!architectureLists.every(hasUniqueAllowedArchitectures)) return false;
+
+  for (const pkg of [m.packages.windows, m.packages.rpm]) {
+    const hasAnyPackageField = Boolean(pkg.url || pkg.fileName || pkg.sha256 || pkg.releaseUrl || pkg.releaseTag || pkg.size);
+    if (hasAnyPackageField && (!numericBytes(pkg.size) || !/^[a-f0-9]{64}$/.test(pkg.sha256 || ""))) return false;
+    if (pkg.version && !isSemver(pkg.version)) return false;
+  }
+
   const urls = [
     m.graphics.icon, m.graphics.banner, m.graphics.cover,
     ...m.graphics.screenshots,
@@ -163,9 +220,6 @@ function isSafeManifest(m) {
     m.packages.rpm.url, m.packages.rpm.releaseUrl
   ];
   if (!urls.every(validHttps)) return false;
-  for (const p of [m.packages.windows, m.packages.rpm]) {
-    if (p.sha256 && !/^[a-f0-9]{64}$/.test(p.sha256)) return false;
-  }
   return true;
 }
 async function parseBody(request) {
@@ -192,6 +246,393 @@ async function recordLoginFailure(env, rate) {
 async function requireAdmin(request, env) {
   return validSession(request, env.SESSION_SECRET);
 }
+function workerizeManifest(raw, origin) {
+  const app = JSON.parse(JSON.stringify(raw || {}));
+  app.packages = app.packages || {};
+  app.compatibility = app.compatibility || {};
+  const tagAndName = (pkg) => {
+    let tag = String(pkg.releaseTag || ""), name = String(pkg.fileName || "");
+    for (const candidate of [pkg.releaseUrl, pkg.url]) {
+      try {
+        const u = new URL(candidate);
+        if (u.protocol !== "https:" || u.hostname !== "github.com") continue;
+        const parts = u.pathname.split("/").filter(Boolean);
+        if (parts[0] !== "mazrouiradhwen12-art" || parts[1] !== "lunar-platform") continue;
+        const d = parts.indexOf("download");
+        if (d >= 0 && parts[d + 1]) { tag ||= parts[d + 1]; name ||= parts.slice(d + 2).join("/"); }
+      } catch {}
+    }
+    return {tag,name};
+  };
+  for (const [platform,ext] of [["windows","exe"],["rpm","rpm"]]) {
+    const pkg = app.packages[platform] || {};
+    const ref = tagAndName(pkg);
+    const valid = /^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(ref.tag)
+      && /^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(ref.name)
+      && ref.name.toLowerCase().endsWith("." + ext)
+      && Number.isSafeInteger(Number(pkg.size)) && Number(pkg.size) > 0
+      && /^[a-f0-9]{64}$/i.test(String(pkg.sha256 || ""));
+    pkg.releaseTag = ref.tag;
+    pkg.fileName = ref.name;
+    pkg.size = valid ? Number(pkg.size) : 0;
+    pkg.url = valid ? origin + "/download/apps/" + encodeURIComponent(app.id) + "/" + platform + "?sha256=" + String(pkg.sha256).toLowerCase() : "";
+    app.packages[platform] = pkg;
+    if (platform === "windows") {
+      app.compatibility.windows = app.compatibility.windows || {};
+      app.compatibility.windows.available = app.compatibility.windows.available === true && valid;
+    } else {
+      for (const os of ["fedora","nobara"]) {
+        app.compatibility[os] = app.compatibility[os] || {};
+        app.compatibility[os].available = app.compatibility[os].available === true && valid;
+      }
+    }
+  }
+  const media = value => {
+    try {
+      const u = new URL(value);
+      if (u.protocol !== "https:" || u.username || u.password) return "";
+      const validFileName = name => /^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(name)
+        && !name.includes("..");
+      const isRaster = name => [".png", ".jpg", ".jpeg", ".webp", ".gif"]
+        .some(extension => name.toLowerCase().endsWith(extension));
+
+      // Keep same-origin proxy URLs returned by the image-upload API.
+      if (u.origin === origin) {
+        if (u.search || u.hash) return "";
+        const parts = u.pathname.split("/").filter(Boolean);
+        if (parts.length !== 3 || parts[0] !== "media") return "";
+        const tag = parts[1];
+        const name = decodeURIComponent(parts[2]);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
+          || !validFileName(name) || !isRaster(name)) return "";
+        return origin + "/media/" + encodeURIComponent(tag) + "/" + encodeURIComponent(name);
+      }
+
+      // Convert Lunar GitHub release assets to the Worker media proxy.
+      if (u.hostname === "github.com") {
+        const parts = u.pathname.split("/").filter(Boolean);
+        const download = parts.indexOf("download");
+        if (parts[0] !== "mazrouiradhwen12-art" || parts[1] !== "lunar-platform"
+          || download < 0 || !parts[download + 1] || !parts[download + 2]
+          || parts.length !== download + 3) return "";
+        const tag = parts[download + 1];
+        const name = decodeURIComponent(parts[download + 2]);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
+          || !validFileName(name) || !isRaster(name)) return "";
+        return origin + "/media/" + encodeURIComponent(tag) + "/" + encodeURIComponent(name);
+      }
+
+      // Admin-supplied external HTTPS image URLs are supported by the website CSP.
+      const externalName = decodeURIComponent(u.pathname.split("/").pop() || "");
+      if (!validFileName(externalName) || !isRaster(externalName)) return "";
+      return u.href;
+    } catch { return ""; }
+  };
+  app.graphics = app.graphics || {};
+  for (const key of ["icon","banner","cover"]) app.graphics[key] = media(app.graphics[key]);
+  app.graphics.screenshots = (app.graphics.screenshots || []).map(media).filter(Boolean);
+  return app;
+}
+
+function packageMatchesPlatform(pkg, extension) {
+  return Boolean(pkg
+    && typeof pkg.url === "string" && validHttps(pkg.url)
+    && typeof pkg.fileName === "string"
+    && pkg.fileName.toLowerCase().endsWith("." + extension)
+    && /^[a-f0-9]{64}$/.test(String(pkg.sha256 || "").toLowerCase()));
+}
+function platformAvailabilityError(manifest) {
+  if (manifest.compatibility.windows.available
+    && !packageMatchesPlatform(manifest.packages.windows, "exe")) {
+    return "Windows è indicato come disponibile ma manca un pacchetto EXE valido.";
+  }
+  if ((manifest.compatibility.fedora.available || manifest.compatibility.nobara.available)
+    && !packageMatchesPlatform(manifest.packages.rpm, "rpm")) {
+    return "Fedora/Nobara sono indicate come disponibili ma manca un pacchetto RPM valido.";
+  }
+  return "";
+}
+
+
+async function replayBodyAfterMagic(request, prefixLength = 4) {
+  if (!request.body) throw new Error("Corpo file mancante.");
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (total < prefixLength) {
+    const part = await reader.read();
+    if (part.done) break;
+    const chunk = part.value instanceof Uint8Array ? part.value : new Uint8Array(part.value);
+    chunks.push(chunk);
+    total += chunk.byteLength;
+  }
+  if (total < prefixLength) {
+    await reader.cancel();
+    throw new Error("File troppo corto per verificarne il formato.");
+  }
+  const magic = new Uint8Array(prefixLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    const take = Math.min(prefixLength - offset, chunk.byteLength);
+    magic.set(chunk.subarray(0, take), offset);
+    offset += take;
+    if (offset === prefixLength) break;
+  }
+  const body = new ReadableStream({
+    start(controller) { for (const chunk of chunks) controller.enqueue(chunk); },
+    async pull(controller) {
+      try {
+        const part = await reader.read();
+        if (part.done) controller.close();
+        else controller.enqueue(part.value);
+      } catch (error) { controller.error(error); }
+    },
+    cancel(reason) { return reader.cancel(reason); }
+  });
+  return { magic, body };
+}
+
+function readDeclaredUploadSize(request, minBytes, maxBytes) {
+  const raw = request.headers.get("Content-Length");
+  if (raw === null) return { size: null, error: "" };
+  if (!/^\d+$/.test(raw)) return { size: null, error: "Header Content-Length non valido." };
+  const size = Number(raw);
+  if (!Number.isSafeInteger(size) || size < minBytes || size > maxBytes) {
+    return { size: null, error: "La dimensione dichiarata non rientra nei limiti consentiti." };
+  }
+  return { size, error: "" };
+}
+
+function hexDigest(buffer) {
+  return [...new Uint8Array(buffer)].map(value => value.toString(16).padStart(2, "0")).join("");
+}
+
+function limitAndDigestUpload(body, maxBytes, declaredSize) {
+  const digestStream = new crypto.DigestStream("SHA-256");
+  const digestWriter = digestStream.getWriter();
+  let receivedBytes = 0;
+  let failure = null;
+  const sha256 = digestStream.digest.then(hexDigest);
+  // A downstream cancellation can reject the digest before the upload handler awaits it.
+  sha256.catch(() => {});
+
+  const limitedBody = body.pipeThrough(new TransformStream({
+    async transform(chunk, controller) {
+      const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+      receivedBytes += bytes.byteLength;
+      if (receivedBytes > maxBytes) {
+        failure = new Error("UPLOAD_TOO_LARGE");
+        await digestWriter.abort(failure).catch(() => {});
+        throw failure;
+      }
+      await digestWriter.write(bytes);
+      controller.enqueue(bytes);
+    },
+    async flush() {
+      if (declaredSize !== null && receivedBytes !== declaredSize) {
+        failure = new Error("UPLOAD_SIZE_MISMATCH");
+        await digestWriter.abort(failure).catch(() => {});
+        throw failure;
+      }
+      await digestWriter.close();
+    }
+  }));
+
+  return {
+    body: limitedBody,
+    sha256,
+    get size() { return receivedBytes; },
+    get failure() { return failure; }
+  };
+}
+
+function appRepositoryForUpload(env) {
+  const environment = String(env.LUNAR_ENV || "production");
+  if (environment !== "production" && environment !== "staging") {
+    throw new Error("Ambiente Lunar non riconosciuto.");
+  }
+  const expected = environment === "staging"
+    ? "mazrouiradhwen12-art/lunar-apps-staging"
+    : "mazrouiradhwen12-art/lunar-apps";
+  const repository = String(env.APPS_REPOSITORY || "");
+  if (repository !== expected) {
+    throw new Error("Repository GitHub non corrispondente all'ambiente Lunar.");
+  }
+  return repository;
+}
+async function uploadPackage(request, env) {
+  if (!env.GITHUB_TOKEN) return json({ error: "Caricamento non configurato: manca il token GitHub di scrittura per il repository app di questo ambiente." }, 503);
+  let repository;
+  try { repository = appRepositoryForUpload(env); }
+  catch (error) { return json({ error: error.message }, 503); }
+
+  const appId = safeText(request.headers.get("X-Lunar-App-Id"), 90);
+  const platform = safeText(request.headers.get("X-Lunar-Platform"), 10);
+  const fileName = safeText(request.headers.get("X-Lunar-File-Name"), 180);
+  const isExe = platform === "windows" && /\.exe$/i.test(fileName);
+  const isRpm = platform === "rpm" && /\.rpm$/i.test(fileName);
+  if (!/^[a-z0-9-]{1,90}$/.test(appId) || (!isExe && !isRpm)
+    || !/^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(fileName)) {
+    return json({ error: "Metadati upload non validi: controlla app, piattaforma e nome file." }, 400);
+  }
+  const declared = readDeclaredUploadSize(request, 4, 75 * 1024 * 1024);
+  if (declared.error) return json({ error: declared.error }, 413);
+  const appRow = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ?").bind(appId).first();
+  if (!appRow) return json({ error: "Salva prima l'applicazione come bozza, poi carica il pacchetto." }, 404);
+  let manifest;
+  try { manifest = JSON.parse(appRow.manifest_json); }
+  catch { return json({ error: "Manifest applicazione non valido." }, 500); }
+
+  let replay;
+  try { replay = await replayBodyAfterMagic(request); }
+  catch (error) { return json({ error: error.message }, 400); }
+  const magic = replay.magic;
+  const validMagic = isExe
+    ? magic[0] === 0x4d && magic[1] === 0x5a
+    : magic[0] === 0xed && magic[1] === 0xab && magic[2] === 0xee && magic[3] === 0xdb;
+  if (!validMagic) {
+    await replay.body.cancel();
+    return json({ error: isExe ? "Firma EXE MZ non valida." : "Firma RPM ED AB EE DB non valida." }, 400);
+  }
+
+  const uploadStream = limitAndDigestUpload(replay.body, 75 * 1024 * 1024, declared.size);
+  const safeVersion = String(manifest.version || "").replace(/[^A-Za-z0-9._-]/g, "-");
+  const tag = "app-" + appId + "-v" + safeVersion;
+  if (!isSemver(manifest.version) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
+    await replay.body.cancel();
+    return json({ error: "Versione app non valida: impossibile creare la release dedicata." }, 400);
+  }
+  const apiBase = "https://api.github.com/repos/" + repository;
+  const githubHeaders = {
+    Accept: "application/vnd.github+json",
+    Authorization: "Bearer " + env.GITHUB_TOKEN,
+    "User-Agent": "Lunar-Worker",
+    "X-GitHub-Api-Version": "2022-11-28"
+  };
+  const releaseUrl = apiBase + "/releases/tags/" + encodeURIComponent(tag);
+  let releaseResponse = await fetch(releaseUrl, { headers: githubHeaders });
+  if (releaseResponse.status === 404) {
+    releaseResponse = await fetch(apiBase + "/releases", {
+      method: "POST",
+      headers: { ...githubHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tag_name: tag,
+        name: manifest.name + " " + manifest.version,
+        body: "Pacchetti pubblicati tramite Lunar Admin per " + manifest.name + ".",
+        draft: false,
+        prerelease: true
+      })
+    });
+  }
+  if (!releaseResponse.ok) {
+    await replay.body.cancel();
+    return json({ error: "Impossibile creare o leggere la release dedicata nell'archivio app.", status: releaseResponse.status }, 502);
+  }
+  const release = await releaseResponse.json();
+  let uploadUrl;
+  try {
+    uploadUrl = new URL(String(release.upload_url || "").replace(/\{\?name,label\}$/, ""));
+    if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "uploads.github.com") throw new Error("host non autorizzato");
+  } catch {
+    await replay.body.cancel();
+    return json({ error: "URL upload GitHub non valido." }, 502);
+  }
+  uploadUrl.searchParams.set("name", fileName);
+  let uploadResponse;
+  try {
+    uploadResponse = await fetch(uploadUrl.toString(), {
+      method: "POST",
+      headers: { ...githubHeaders, "Content-Type": "application/octet-stream" },
+      body: uploadStream.body
+    });
+  } catch {
+    const reason = uploadStream.failure?.message;
+    if (reason === "UPLOAD_TOO_LARGE") return json({ error: "Il file supera il limite massimo di 75 MB." }, 413);
+    if (reason === "UPLOAD_SIZE_MISMATCH") return json({ error: "I byte ricevuti non corrispondono al Content-Length dichiarato." }, 422);
+    return json({ error: "Trasferimento verso GitHub interrotto. Riprova il caricamento." }, 502);
+  }
+  if (uploadResponse.status === 422) return json({ error: "La release contiene già un file con questo nome. Aggiorna la versione dell'app o rimuovi l'asset precedente." }, 409);
+  if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato il pacchetto.", status: uploadResponse.status }, 502);
+  const asset = await uploadResponse.json();
+  let computedSha;
+  try { computedSha = await uploadStream.sha256; }
+  catch { return json({ error: "Non è stato possibile completare il calcolo SHA-256 del file." }, 422); }
+  const uploadedSize = uploadStream.size;
+  let actualSha = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(actualSha)) {
+    const refreshed = await fetch(releaseUrl, { headers: githubHeaders });
+    if (refreshed.ok) {
+      const current = await refreshed.json();
+      const found = (current.assets || []).find(item => Number(item.id) === Number(asset.id));
+      actualSha = String(found?.digest || "").replace(/^sha256:/i, "").toLowerCase();
+    }
+  }
+
+  const cleanup = async () => {
+    const response = await fetch(apiBase + "/releases/assets/" + Number(asset.id), { method: "DELETE", headers: githubHeaders });
+    return response.status === 204 || response.status === 404;
+  };
+  const recordReconciliation = async reason => {
+    await env.DB.prepare("INSERT OR REPLACE INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, reconciliation_error) VALUES (?, ?, ?, ?, ?, ?, 'package', ?, ?, ?, ?, 'reconciliation', ?)")
+      .bind(crypto.randomUUID(), repository, tag, Number(asset.id), fileName, isExe ? "application/vnd.microsoft.portable-executable" : "application/x-rpm", platform, Number(asset.size ?? uploadedSize), /^[a-f0-9]{64}$/.test(actualSha) ? actualSha : computedSha, appId, reason).run();
+  };
+  if (!/^[a-f0-9]{64}$/.test(actualSha) || actualSha !== computedSha) {
+    let removed = false;
+    try { removed = await cleanup(); } catch {}
+    if (!removed) {
+      try { await recordReconciliation("Checksum SHA-256 Worker/GitHub non corrispondente; eliminazione GitHub non riuscita."); } catch {}
+    }
+    return json({ error: removed
+      ? "Checksum SHA-256 non corrispondente: asset eliminato da GitHub."
+      : "Checksum non corrispondente e asset non eliminato. È stato segnalato per riconciliazione.", reconciliation: !removed }, 422);
+  }
+
+  const assetSize = Number(asset.size);
+  if (!Number.isSafeInteger(assetSize) || assetSize !== uploadedSize) {
+    let removed = false;
+    try { removed = await cleanup(); } catch {}
+    if (!removed) { try { await recordReconciliation("Dimensione file ricevuta/registrata da GitHub non corrispondente; eliminazione GitHub non riuscita."); } catch {} }
+    return json({ error: removed ? "Dimensione del file non corrispondente: asset eliminato da GitHub." : "Dimensione non corrispondente e asset non eliminato; richiede riconciliazione.", reconciliation: !removed }, 422);
+  }
+  const fileId = crypto.randomUUID();
+  try {
+    await env.DB.prepare("INSERT INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status) VALUES (?, ?, ?, ?, ?, ?, 'package', ?, ?, ?, ?, 'active')")
+      .bind(fileId, repository, tag, Number(asset.id), fileName, isExe ? "application/vnd.microsoft.portable-executable" : "application/x-rpm", platform, assetSize, actualSha, appId).run();
+    const pkg = platform === "windows" ? (manifest.packages ||= {}).windows ||= {} : (manifest.packages ||= {}).rpm ||= {};
+    Object.assign(pkg, {
+      fileName, size: assetSize, sha256: actualSha, version: manifest.version,
+      releaseTag: tag, assetId: Number(asset.id),
+      releaseUrl: String(release.html_url || ""),
+      url: new URL("/download/apps/" + encodeURIComponent(appId) + "/" + platform + "?sha256=" + actualSha, new URL(request.url).origin).toString()
+    });
+    manifest.updatedAt = new Date().toISOString();
+    await env.DB.prepare("UPDATE lunar_apps_v2 SET manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(JSON.stringify(manifest), appId).run();
+  } catch (error) {
+    let removed = false;
+    try { removed = await cleanup(); } catch {}
+    if (!removed) {
+      try { await recordReconciliation("Scrittura D1 fallita dopo upload GitHub: " + String(error.message || error).slice(0, 300)); } catch {}
+    } else {
+      try { await env.DB.prepare("DELETE FROM lunar_files WHERE id = ?").bind(fileId).run(); } catch {}
+    }
+    return json({ error: removed
+      ? "D1 non ha salvato il pacchetto: asset rimosso da GitHub."
+      : "D1 non ha salvato il pacchetto e GitHub non ha potuto eliminarlo. Asset da riconciliare.", reconciliation: !removed }, 503);
+  }
+  return json({
+    ok: true,
+    appId,
+    platform,
+    release: { tag, url: release.html_url || "" },
+    asset: {
+      id: Number(asset.id), name: fileName, fileName, releaseTag: tag,
+      url: new URL("/download/apps/" + encodeURIComponent(appId) + "/" + platform + "?sha256=" + actualSha, new URL(request.url).origin).toString(),
+      size: assetSize, sha256: actualSha, contentType: isExe ? "application/vnd.microsoft.portable-executable" : "application/x-rpm"
+    }
+  });
+}
+
 async function handleApi(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -206,8 +647,9 @@ async function handleApi(request, env) {
   if (path === "/api/catalog" && request.method === "GET") {
     try {
       const result = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published' ORDER BY name COLLATE NOCASE").all();
+      const origin = new URL(request.url).origin;
       const apps = (result.results || []).map(row => {
-        try { return JSON.parse(row.manifest_json); } catch { return null; }
+        try { return workerizeManifest(JSON.parse(row.manifest_json), origin); } catch { return null; }
       }).filter(Boolean);
       return json({ apps, updatedAt: new Date().toISOString() }, 200, { "cache-control": "public, max-age=60, stale-while-revalidate=300" });
     } catch (error) {
@@ -218,43 +660,10 @@ async function handleApi(request, env) {
     const id = decodeURIComponent(path.slice("/api/catalog/".length));
     const row = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ? AND status = 'published'").bind(id).first();
     if (!row) return json({ error: "Applicazione non trovata." }, 404);
-    return json(JSON.parse(row.manifest_json));
+    return json(workerizeManifest(JSON.parse(row.manifest_json), new URL(request.url).origin));
   }
   if (path === "/api/downloads/lunar" && request.method === "GET") {
-    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
-    const tag = env.LUNAR_RELEASE_TAG || "v2.0.0";
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^v?[0-9A-Za-z._-]+$/.test(tag)) {
-      return json({ error: "Release di Lunar non configurata." }, 503);
-    }
-    const response = await fetch("https://api.github.com/repos/" + repo + "/releases/tags/" + encodeURIComponent(tag), {
-      headers: { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Website" }
-    });
-    if (response.status === 404) return json({ error: "La release di Lunar non è ancora pubblicata." }, 404);
-    if (!response.ok) return json({ error: "Release GitHub non disponibile." }, 502);
-    const release = await response.json();
-    const assets = release.assets || [];
-    const select = asset => {
-      if (!asset) return null;
-      const downloadUrl = String(asset.browser_download_url || "");
-      const digest = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
-      if (!downloadUrl.startsWith("https://") || !/^[a-f0-9]{64}$/.test(digest)) return null;
-      return {
-        name: asset.name,
-        url: downloadUrl,
-        size: asset.size,
-        sha256: digest,
-        version: release.tag_name
-      };
-    };
-    const windowsAsset = assets.find(asset => asset.name === "Lunar-Setup.exe");
-    const rpmAssets = assets.filter(asset => /\.rpm$/i.test(asset.name));
-    const rpmAsset = rpmAssets.find(asset => /x86_64\.rpm$/i.test(asset.name)) || rpmAssets[0] || null;
-    return json({
-      version: release.tag_name,
-      publishedAt: release.published_at,
-      windows: select(windowsAsset),
-      rpm: select(rpmAsset)
-    }, 200, { "cache-control": "public, max-age=300, stale-while-revalidate=900" });
+    return lunarMetadata(request, env);
   }
   if (path === "/api/admin/session" && request.method === "GET") {
     return json({ authenticated: await requireAdmin(request, env) });
@@ -303,7 +712,9 @@ async function handleApi(request, env) {
       return json({ error: "Nome, versione, categoria e descrizione sono obbligatori." }, 400);
     }
     const manifest = normalizeManifest(body, id);
-    if (!isSafeManifest(manifest)) return json({ error: "Gli URL devono essere HTTPS e gli SHA-256 devono contenere 64 caratteri esadecimali." }, 400);
+    if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
+    const availabilityError = platformAvailabilityError(manifest);
+    if (availabilityError) return json({ error: availabilityError }, 400);
     if (manifest.status === "published") {
       const windowsReady = manifest.compatibility.windows.available === true
         && Boolean(manifest.packages.windows.url)
@@ -335,7 +746,9 @@ async function handleApi(request, env) {
     if (!exists) return json({ error: "Applicazione non trovata." }, 404);
     const manifest = normalizeManifest(body, id);
     if (!manifest.name || !manifest.version || !manifest.category || !manifest.description) return json({ error: "Completa nome, versione, categoria e descrizione." }, 400);
-    if (!isSafeManifest(manifest)) return json({ error: "URL non sicuro o checksum SHA-256 non valido." }, 400);
+    if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
+    const availabilityError = platformAvailabilityError(manifest);
+    if (availabilityError) return json({ error: availabilityError }, 400);
     if (manifest.status === "published") {
       const windowsReady = manifest.compatibility.windows.available === true
         && Boolean(manifest.packages.windows.url)
@@ -362,172 +775,188 @@ async function handleApi(request, env) {
     await env.DB.prepare("UPDATE lunar_apps_v2 SET status='archived', manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(manifest), appMatch[1]).run();
     return json({ ok: true, archived: appMatch[1] });
   }
-  if (path === "/api/admin/github/upload" && request.method === "POST") {
-    if (!env.GITHUB_TOKEN) {
-      return json({ error: "Caricamento non configurato. Aggiungi al Worker un GITHUB_TOKEN con permesso Contents: Read and write." }, 503);
-    }
-    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
-
-    let form;
-    try { form = await request.formData(); }
-    catch { return json({ error: "Modulo di caricamento non valido." }, 400); }
-    const file = form.get("file");
-    const tag = safeText(form.get("tag"), 90);
-    const fileName = safeText(form.get("name") || file?.name, 180);
-    const maxBytes = 75 * 1024 * 1024;
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
-      return json({ error: "Inserisci il tag di una release GitHub esistente, ad esempio v1.0.0." }, 400);
-    }
-    if (!file || typeof file.arrayBuffer !== "function" || typeof file.size !== "number" || !file.name) {
-      return json({ error: "Seleziona un file EXE o RPM da caricare." }, 400);
-    }
-    if (!/^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(fileName)
-      || !/\.(exe|rpm)$/i.test(fileName)) {
-      return json({ error: "Sono accettati soltanto nomi file validi con estensione .exe o .rpm." }, 400);
-    }
-    if (file.size < 1 || file.size > maxBytes) {
-      return json({ error: "Il file deve avere dimensione compresa tra 1 byte e 75 MB." }, 413);
-    }
-
-    const apiBase = "https://api.github.com/repos/" + repo;
-    const githubHeaders = {
-      "Accept": "application/vnd.github+json",
-      "Authorization": "Bearer " + env.GITHUB_TOKEN,
-      "User-Agent": "Lunar-Admin",
-      "X-GitHub-Api-Version": "2022-11-28"
-    };
-    const releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers: githubHeaders });
-    if (releaseResponse.status === 404) {
-      return json({ error: "La release non esiste ancora. Crea prima la release GitHub e riprova." }, 404);
-    }
-    if (!releaseResponse.ok) return json({ error: "Impossibile leggere la release GitHub.", status: releaseResponse.status }, 502);
-    const release = await releaseResponse.json();
-    const uploadTemplate = String(release.upload_url || "");
-    const uploadBase = uploadTemplate.replace(/\{\?name,label\}$/, "");
-    let uploadUrl;
-    try {
-      uploadUrl = new URL(uploadBase);
-      if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "uploads.github.com") throw new Error("host non consentito");
-    } catch {
-      return json({ error: "URL di caricamento GitHub non valido." }, 502);
-    }
-    uploadUrl.searchParams.set("name", fileName);
-
-    const bytes = await file.arrayBuffer();
-    const digestBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const sha256 = Array.from(digestBytes, value => value.toString(16).padStart(2, "0")).join("");
-    const uploadResponse = await fetch(uploadUrl.toString(), {
-      method: "POST",
-      headers: {
-        ...githubHeaders,
-        "Content-Type": "application/octet-stream"
-      },
-      body: bytes
-    });
-    if (uploadResponse.status === 422) return json({ error: "La release contiene già un file con questo nome. Rinomina il pacchetto o usa un'altra release." }, 409);
-    if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato il pacchetto.", status: uploadResponse.status }, 502);
-    const asset = await uploadResponse.json();
-    return json({
-      ok: true,
-      release: { tag: release.tag_name, url: release.html_url },
-      asset: {
-        name: asset.name || fileName,
-        url: asset.browser_download_url,
-        size: asset.size ?? file.size,
-        sha256: String(asset.digest || "").replace(/^sha256:/i, "") || sha256,
-        contentType: asset.content_type || file.type || "application/octet-stream"
+  if (path === "/api/admin/files" && request.method === "GET") {
+    const result = await env.DB.prepare(
+      "SELECT id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, download_count, last_downloaded_at, reconciliation_error, created_at, updated_at FROM lunar_files ORDER BY created_at DESC LIMIT 500"
+    ).all();
+    return json({ files: result.results || [] });
+  }
+  const fileMatch = path.match(/^\/api\/admin\/files\/([A-Za-z0-9-]{1,90})$/);
+  if (fileMatch && request.method === "DELETE") {
+    const row = await env.DB.prepare("SELECT * FROM lunar_files WHERE id = ?").bind(fileMatch[1]).first();
+    if (!row) return json({ error: "File non trovato nell'archivio." }, 404);
+    if (row.app_id) {
+      const app = await env.DB.prepare("SELECT status, manifest_json FROM lunar_apps_v2 WHERE id = ?").bind(row.app_id).first();
+      if (app?.status === "published") {
+        let manifest = {};
+        try { manifest = JSON.parse(app.manifest_json || "{}"); } catch {}
+        const linked = [manifest.packages?.windows, manifest.packages?.rpm].some(pkg => Number(pkg?.assetId) === Number(row.github_asset_id));
+        if (linked) return json({ error: "File collegato a un'app pubblicata. Scollega o sostituisci prima il pacchetto." }, 409);
       }
-    });
+    }
+    if (!env.GITHUB_TOKEN) return json({ error: "Token GitHub di scrittura non configurato." }, 503);
+    const repository = String(row.github_repository || "");
+    const expectedRepositories = ["mazrouiradhwen12-art/lunar-apps", "mazrouiradhwen12-art/lunar-apps-staging"];
+    if (!expectedRepositories.includes(repository)) return json({ error: "Repository file non autorizzato." }, 403);
+    await env.DB.prepare("UPDATE lunar_files SET status='deleting', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
+    let response;
+    try {
+      response = await fetch("https://api.github.com/repos/" + repository + "/releases/assets/" + Number(row.github_asset_id), {
+        method: "DELETE",
+        headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + env.GITHUB_TOKEN, "User-Agent": "Lunar-Worker", "X-GitHub-Api-Version": "2022-11-28" }
+      });
+    } catch (error) {
+      await env.DB.prepare("UPDATE lunar_files SET status='reconciliation', reconciliation_error=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind("Connessione GitHub non riuscita: " + String(error.message || error).slice(0, 250), row.id).run();
+      return json({ error: "GitHub non raggiungibile. File marcato da riconciliare.", reconciliation: true }, 502);
+    }
+    if (response.status === 204 || response.status === 404) {
+      await env.DB.prepare("DELETE FROM lunar_files WHERE id=?").bind(row.id).run();
+      return json({ ok: true, deleted: row.id });
+    }
+    await env.DB.prepare("UPDATE lunar_files SET status='reconciliation', reconciliation_error=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind("GitHub delete HTTP " + response.status, row.id).run();
+    return json({ error: "GitHub non ha confermato l'eliminazione. File marcato da riconciliare.", reconciliation: true }, 502);
+  }
+  if (path === "/api/admin/github/upload" && request.method === "POST") {
+    return uploadPackage(request, env);
   }
   if (path === "/api/admin/github/image" && request.method === "POST") {
-    if (!env.GITHUB_TOKEN) {
-      return json({ error: "Caricamento immagini non configurato. Aggiungi al Worker il secret GITHUB_TOKEN con permesso Contents: Read and write." }, 503);
-    }
-    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
-    let form;
-    try { form = await request.formData(); }
-    catch { return json({ error: "Modulo di caricamento non valido." }, 400); }
-    const file = form.get("file");
-    const tag = safeText(form.get("tag") || "lunar-media", 90);
-    const maxBytes = 10 * 1024 * 1024;
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
-      return json({ error: "Seleziona il tag di una Release GitHub esistente." }, 400);
-    }
-    if (!file || typeof file.arrayBuffer !== "function" || typeof file.size !== "number" || !file.name) {
-      return json({ error: "Seleziona un'immagine dal computer." }, 400);
-    }
-    const extension = String(file.name).match(/\.([A-Za-z0-9]+)$/)?.[1]?.toLowerCase() || "";
+    if (!env.GITHUB_TOKEN) return json({ error: "Token GitHub di scrittura non configurato." }, 503);
+    let repository;
+    try { repository = appRepositoryForUpload(env); }
+    catch (error) { return json({ error: error.message }, 503); }
+    const fileName = safeText(request.headers.get("X-Lunar-File-Name"), 180);
+    const tag = safeText(request.headers.get("X-Lunar-Release-Tag") || "lunar-media", 90);
+    const contentType = safeText(request.headers.get("Content-Type"), 80).toLowerCase();
+    const declared = readDeclaredUploadSize(request, 12, 10 * 1024 * 1024);
+    const extension = fileName.match(/\.([A-Za-z0-9]+)$/)?.[1]?.toLowerCase() || "";
     const mimeByExtension = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
     const acceptedMime = mimeByExtension[extension];
-    if (!acceptedMime || (file.type && file.type.toLowerCase() !== acceptedMime)) {
-      return json({ error: "Formato immagine non supportato. Usa PNG, JPG, WEBP o GIF; SVG non è ammesso." }, 400);
+    if (!acceptedMime || contentType !== acceptedMime || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
+      || !/^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(fileName)) {
+      return json({ error: "Metadati immagine non validi. Usa PNG, JPG, WEBP o GIF." }, 400);
     }
-    if (file.size < 1 || file.size > maxBytes) {
-      return json({ error: "Ogni immagine deve pesare da 1 byte a 10 MB." }, 413);
+    if (declared.error) return json({ error: declared.error + " Le immagini possono pesare al massimo 10 MB." }, 413);
+    let replay;
+    try { replay = await replayBodyAfterMagic(request, 12); }
+    catch (error) { return json({ error: error.message }, 400); }
+    const signature = replay.magic;
+    const validImage = extension === "png" ? signature[0] === 0x89 && signature[1] === 0x50 && signature[2] === 0x4e && signature[3] === 0x47
+      : (extension === "jpg" || extension === "jpeg") ? signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff
+      : extension === "gif" ? /^GIF8[79]a$/.test(String.fromCharCode(...signature.slice(0, 6)))
+      : extension === "webp" ? String.fromCharCode(...signature.slice(0, 4)) === "RIFF" && String.fromCharCode(...signature.slice(8, 12)) === "WEBP"
+      : false;
+    if (!validImage) {
+      await replay.body.cancel();
+      return json({ error: "Il contenuto non corrisponde al formato immagine dichiarato." }, 400);
     }
-    const safeOriginal = String(file.name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    const uploadStream = limitAndDigestUpload(replay.body, 10 * 1024 * 1024, declared.size);
+    const safeOriginal = fileName.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
       .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || ("image." + extension);
-    const fileName = crypto.randomUUID() + "-" + safeOriginal;
-    const apiBase = "https://api.github.com/repos/" + repo;
-    const githubHeaders = {
-      "Accept": "application/vnd.github+json",
-      "Authorization": "Bearer " + env.GITHUB_TOKEN,
-      "User-Agent": "Lunar-Admin",
-      "X-GitHub-Api-Version": "2022-11-28"
-    };
-    let releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers: githubHeaders });
-    let release;
+    const storedName = crypto.randomUUID() + "-" + safeOriginal;
+    const apiBase = "https://api.github.com/repos/" + repository;
+    const headers = { Accept: "application/vnd.github+json", Authorization: "Bearer " + env.GITHUB_TOKEN, "User-Agent": "Lunar-Worker", "X-GitHub-Api-Version": "2022-11-28" };
+    let releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers });
     if (releaseResponse.status === 404 && tag === "lunar-media") {
       releaseResponse = await fetch(apiBase + "/releases", {
         method: "POST",
-        headers: { ...githubHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tag_name: "lunar-media",
-          name: "Lunar Media Library",
-          body: "Archivio automatico delle immagini usate dal catalogo Lunar.",
-          draft: false,
-          prerelease: true
-        })
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ tag_name: tag, name: "Lunar Media Library", body: "Archivio immagini gestito da Lunar Admin.", draft: false, prerelease: true })
       });
-      if (!releaseResponse.ok) return json({ error: "Non è stato possibile creare l'archivio immagini GitHub.", status: releaseResponse.status }, 502);
-      release = await releaseResponse.json();
-    } else {
-      if (!releaseResponse.ok) return json({ error: "Impossibile leggere la Release GitHub.", status: releaseResponse.status }, 502);
-      release = await releaseResponse.json();
     }
-    const uploadBase = String(release.upload_url || "").replace(/\{\?name,label\}$/, "");
+    if (!releaseResponse.ok) {
+      await replay.body.cancel();
+      return json({ error: "Impossibile creare o leggere l'archivio immagini GitHub.", status: releaseResponse.status }, 502);
+    }
+    const release = await releaseResponse.json();
     let uploadUrl;
     try {
-      uploadUrl = new URL(uploadBase);
-      if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "uploads.github.com") throw new Error("host non consentito");
+      uploadUrl = new URL(String(release.upload_url || "").replace(/\{\?name,label\}$/, ""));
+      if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "uploads.github.com") throw new Error("host non autorizzato");
     } catch {
-      return json({ error: "URL di caricamento GitHub non valido." }, 502);
+      await replay.body.cancel();
+      return json({ error: "URL upload GitHub non valido." }, 502);
     }
-    uploadUrl.searchParams.set("name", fileName);
-    const bytes = await file.arrayBuffer();
-    const uploadResponse = await fetch(uploadUrl.toString(), {
-      method: "POST",
-      headers: { ...githubHeaders, "Content-Type": acceptedMime },
-      body: bytes
-    });
-    if (uploadResponse.status === 422) return json({ error: "GitHub ha rifiutato il file. Riprova con un altro nome." }, 409);
-    if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato l'immagine.", status: uploadResponse.status }, 502);
-    const asset = await uploadResponse.json();
-    const assetUrl = String(asset.browser_download_url || "");
-    if (!assetUrl.startsWith("https://github.com/")) return json({ error: "GitHub non ha restituito un URL pubblico HTTPS valido." }, 502);
-    return json({
-      ok: true,
-      release: { tag: release.tag_name, url: release.html_url },
-      asset: { name: asset.name || fileName, url: assetUrl, size: asset.size ?? file.size, contentType: asset.content_type || acceptedMime }
-    });
+    uploadUrl.searchParams.set("name", storedName);
+    let uploaded;
+    try {
+      uploaded = await fetch(uploadUrl.toString(), {
+        method: "POST",
+        headers: { ...headers, "Content-Type": acceptedMime },
+        body: uploadStream.body
+      });
+    } catch {
+      const reason = uploadStream.failure?.message;
+      if (reason === "UPLOAD_TOO_LARGE") return json({ error: "L'immagine supera il limite massimo di 10 MB." }, 413);
+      if (reason === "UPLOAD_SIZE_MISMATCH") return json({ error: "I byte ricevuti non corrispondono al Content-Length dichiarato." }, 422);
+      return json({ error: "Trasferimento dell'immagine verso GitHub interrotto. Riprova." }, 502);
+    }
+    if (uploaded.status === 422) return json({ error: "GitHub ha rifiutato il file. Riprova con un altro nome." }, 409);
+    if (!uploaded.ok) return json({ error: "GitHub non ha accettato l'immagine.", status: uploaded.status }, 502);
+    const asset = await uploaded.json();
+    let computedSha;
+    try { computedSha = await uploadStream.sha256; }
+    catch { return json({ error: "Non è stato possibile completare il calcolo SHA-256 dell'immagine." }, 422); }
+    const receivedSize = uploadStream.size;
+    const assetSize = Number(asset.size);
+    const assetId = Number(asset.id);
+    if (!Number.isSafeInteger(assetId) || assetId < 1) {
+      return json({ error: "GitHub non ha restituito un ID valido per l'immagine caricata." }, 502);
+    }
+    const recordImageReconciliation = async reason => {
+      await env.DB.prepare("INSERT OR REPLACE INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, reconciliation_error) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, ?, NULL, 'reconciliation', ?)")
+        .bind(crypto.randomUUID(), repository, release.tag_name, assetId, asset.name || storedName, acceptedMime, receivedSize, computedSha, reason).run();
+    };
+    const githubDigest = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
+    const digestMismatch = /^[a-f0-9]{64}$/.test(githubDigest) && githubDigest !== computedSha;
+    if (!Number.isSafeInteger(assetSize) || assetSize !== receivedSize || digestMismatch) {
+      let removed = false;
+      try {
+        const deleted = await fetch(apiBase + "/releases/assets/" + assetId, { method: "DELETE", headers });
+        removed = deleted.status === 204 || deleted.status === 404;
+      } catch {}
+      if (!removed) {
+        try {
+          await recordImageReconciliation(digestMismatch
+            ? "Checksum SHA-256 immagine Worker/GitHub non corrispondente; eliminazione GitHub non riuscita."
+            : "Dimensione immagine ricevuta/registrata da GitHub non corrispondente; eliminazione GitHub non riuscita.");
+        } catch {}
+      }
+      return json({
+        error: removed
+          ? (digestMismatch ? "Checksum immagine non corrispondente: asset eliminato." : "Dimensione immagine non corrispondente: asset eliminato.")
+          : "Immagine non verificata e asset non eliminato; registrata per riconciliazione.",
+        reconciliation: !removed
+      }, 422);
+    }
+    const fileId = crypto.randomUUID();
+    try {
+      await env.DB.prepare("INSERT INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, ?, NULL, 'active')")
+        .bind(fileId, repository, release.tag_name, assetId, asset.name || storedName, acceptedMime, receivedSize, computedSha).run();
+    } catch (error) {
+      let removed = false;
+      try {
+        const deleted = await fetch(apiBase + "/releases/assets/" + assetId, { method: "DELETE", headers });
+        removed = deleted.status === 204 || deleted.status === 404;
+      } catch {}
+      if (!removed) {
+        try {
+          await env.DB.prepare("INSERT OR REPLACE INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, reconciliation_error) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, ?, NULL, 'reconciliation', ?)")
+            .bind(fileId, repository, release.tag_name, assetId, asset.name || storedName, acceptedMime, receivedSize, computedSha, "D1 non ha registrato l'immagine dopo l'upload GitHub.").run();
+        } catch {}
+      }
+      return json({ error: removed ? "D1 non ha salvato l'immagine: asset rimosso da GitHub." : "Immagine caricata ma non registrata; richiede riconciliazione.", reconciliation: !removed }, 503);
+    }
+    const assetUrl = new URL("/media/" + encodeURIComponent(release.tag_name) + "/" + encodeURIComponent(asset.name || storedName), new URL(request.url).origin).toString();
+    return json({ ok: true, release: { tag: release.tag_name, url: release.html_url }, asset: { id: assetId, name: asset.name || storedName, url: assetUrl, size: receivedSize, sha256: computedSha, contentType: asset.content_type || acceptedMime } });
   }
   if (path === "/api/admin/github/releases" && request.method === "GET") {
-    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
+    let repo;
+    try { repo = appRepositoryForUpload(env); }
+    catch (error) { return json({ error: error.message }, 503); }
     const headers = { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Admin" };
-    if (env.GITHUB_TOKEN) headers.Authorization = "Bearer " + env.GITHUB_TOKEN;
+    if (env.GITHUB_READ_TOKEN) headers.Authorization = "Bearer " + env.GITHUB_READ_TOKEN;
     const response = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=30", { headers });
     if (!response.ok) return json({ error: "GitHub API non disponibile.", status: response.status }, 502);
     const releases = await response.json();
@@ -540,11 +969,15 @@ async function handleApi(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
       try { return await handleApi(request, env); }
       catch { return json({ error: "Errore interno del servizio." }, 500); }
+    }
+    if (url.pathname.startsWith("/download/") || url.pathname.startsWith("/media/")) {
+      try { return await releaseDownload(request, env, ctx); }
+      catch (error) { return json({ error: error.message || "Download non disponibile." }, error.status || 502); }
     }
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return new Response("Lunar assets non configurati.", { status: 503 });
