@@ -113,6 +113,23 @@ jobs:
           assert.match(website, /url\.search !== "\?sha256=" \+ pkg\.sha256\.toLowerCase\(\)/);
           console.log("Desktop and website accept only same-origin Lunar Worker package routes and matching SHA-256 queries");
           NODE
+      - name: Verify Avalonia self-update uses only the Worker
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const updater = fs.readFileSync("desktop/Services/LunarSelfUpdater.cs", "utf8");
+          const installer = fs.readFileSync("desktop/Services/PackageInstaller.cs", "utf8");
+          const main = fs.readFileSync("desktop/MainWindow.cs", "utf8");
+          assert.ok(updater.includes("/api/downloads/lunar"), "Self-update metadata must come from the Worker");
+          assert.ok(!/api\\.github\\.com|github\\.com\\/.*releases/i.test(updater), "The Avalonia client must not call GitHub directly");
+          assert.ok(installer.includes('segments[1] == "lunar"'), "PackageInstaller must accept the fixed Worker Lunar route");
+          assert.ok(main.includes("CheckLunarSelfUpdateAsync(showNotification: true)"), "Automatic update checks must include Lunar itself");
+          assert.ok(main.includes("DownloadAndVerifyAsync(update.Package, progress)"), "Self-update must use the shared SHA-256 verified downloader");
+          assert.ok(main.includes("StartSelfUpdate(downloaded, update.Platform)"), "Self-update must hand off to the native installer");
+          console.log("Avalonia self-update is Worker-only and verifies packages before native installer handoff");
+          NODE
+
       - name: Verify supported desktop platform detection
         run: |
           node --input-type=module - <<'NODE'

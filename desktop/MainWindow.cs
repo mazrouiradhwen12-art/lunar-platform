@@ -19,6 +19,10 @@ public sealed class MainWindow : Window
     private static readonly HttpClient CatalogHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = true };
     private readonly PackageInstaller _installer = new();
+    private readonly LunarSelfUpdater _selfUpdater = new();
+    private LunarSelfUpdate? _availableLunarUpdate;
+    private bool _selfUpdateCheckRunning;
+    private string _lastNotifiedLunarVersion = "";
     private readonly LocalState _state = new();
     private readonly List<LunarApp> _catalog = [];
     private readonly TextBlock _status = new() { Foreground = Brush.Parse("#687385"), FontSize = 11 };
@@ -327,7 +331,17 @@ public sealed class MainWindow : Window
     private void BuildAbout()
     {
         _pageBody.Children.Add(Heading("Informazioni di Lunar", 21));
-        _pageBody.Children.Add(SettingRow("Versione", Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "2.0.0"));
+        _pageBody.Children.Add(SettingRow("Versione", LunarSelfUpdater.CurrentVersion.ToString(3)));
+        _pageBody.Children.Add(AsyncButton("Controlla aggiornamenti Lunar", async () =>
+        {
+            await CheckLunarSelfUpdateAsync(showNotification: false);
+            SetPage("Informazioni");
+        }, "#26313D"));
+        if (_availableLunarUpdate is not null)
+        {
+            _pageBody.Children.Add(Body("È disponibile Lunar " + _availableLunarUpdate.ReleaseTag + ". Il pacchetto verrà verificato con SHA-256 prima dell'avvio."));
+            _pageBody.Children.Add(AsyncButton("Aggiorna Lunar", InstallLunarUpdateAsync, "#167B49"));
+        }
         _pageBody.Children.Add(SettingRow("Sistema operativo", HostName()));
         _pageBody.Children.Add(SettingRow("Versione sistema", Environment.OSVersion.VersionString));
         _pageBody.Children.Add(SettingRow("Architettura", RuntimeInformation.OSArchitecture.ToString()));
@@ -688,6 +702,8 @@ public sealed class MainWindow : Window
             if (refreshCatalog)
                 await LoadCatalogAsync(force: true);
 
+            await CheckLunarSelfUpdateAsync(showNotification: true);
+
             var updates = _catalog
                 .Where(app => _state.InstalledVersions.TryGetValue(app.Id, out var installed)
                     && !string.Equals(installed, app.Version, StringComparison.OrdinalIgnoreCase))
@@ -717,6 +733,114 @@ public sealed class MainWindow : Window
         finally
         {
             _automaticUpdateCheckRunning = false;
+        }
+    }
+
+    private async Task CheckLunarSelfUpdateAsync(bool showNotification)
+    {
+        if (_selfUpdateCheckRunning) return;
+        _selfUpdateCheckRunning = true;
+        try
+        {
+            var platform = OperatingSystem.IsWindows()
+                ? "windows"
+                : OperatingSystem.IsLinux() && IsFedoraOrNobara() ? "rpm" : "unsupported";
+            _availableLunarUpdate = await _selfUpdater.CheckAsync(platform);
+            if (_availableLunarUpdate is null)
+            {
+                if (!showNotification) _status.Text = "Lunar è aggiornato oppure non esiste un pacchetto per questo sistema.";
+                return;
+            }
+
+            _status.Text = "È disponibile Lunar " + _availableLunarUpdate.ReleaseTag + ".";
+            if (showNotification && _lastNotifiedLunarVersion != _availableLunarUpdate.ReleaseTag)
+            {
+                _lastNotifiedLunarVersion = _availableLunarUpdate.ReleaseTag;
+                await ShowMessageAsync("Aggiornamento di Lunar disponibile",
+                    "È disponibile la versione " + _availableLunarUpdate.ReleaseTag +
+                    ". Apri Informazioni e scegli Aggiorna Lunar. Il download verrà verificato e l'installazione richiederà conferma.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Controllo aggiornamento Lunar non riuscito: " + ex.Message;
+        }
+        finally
+        {
+            _selfUpdateCheckRunning = false;
+        }
+    }
+
+    private async Task InstallLunarUpdateAsync()
+    {
+        if (_availableLunarUpdate is null)
+        {
+            await CheckLunarSelfUpdateAsync(showNotification: false);
+            if (_availableLunarUpdate is null)
+            {
+                await ShowMessageAsync("Lunar", "Non è disponibile un aggiornamento compatibile con questo sistema.");
+                SetPage("Informazioni");
+                return;
+            }
+        }
+
+        var update = _availableLunarUpdate;
+        if (!await ConfirmAsync("Aggiornare Lunar?", "Lunar " + update.ReleaseTag +
+            " verrà scaricato dal Worker ufficiale, verificato con SHA-256 e poi avviato tramite il setup o il gestore pacchetti. Lunar si chiuderà per consentire l'aggiornamento."))
+            return;
+
+        var progressBar = new ProgressBar { Minimum = 0, Maximum = 100, Value = 0, Height = 14 };
+        var progressLabel = Body("Preparazione del download…");
+        var progressWindow = new Window
+        {
+            Title = "Aggiornamento Lunar",
+            Width = 430,
+            Height = 170,
+            MinWidth = 380,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(22),
+                Spacing = 13,
+                Children = { Heading("Aggiornamento Lunar", 19), progressLabel, progressBar,
+                    Label("Il setup verrà avviato soltanto dopo la verifica SHA-256.", 10, "#687385") }
+            }
+        };
+        progressWindow.Show(this);
+        try
+        {
+            var progress = new Progress<double>(value => Dispatcher.UIThread.Post(() =>
+            {
+                progressBar.Value = value;
+                progressLabel.Text = "Download Lunar · " + value.ToString("0") + "%";
+            }));
+            var downloaded = await _installer.DownloadAndVerifyAsync(update.Package, progress);
+            progressWindow.Close();
+
+            _state.Downloads.Add(new DownloadRecord
+            {
+                AppId = "lunar",
+                AppName = "Lunar",
+                Version = update.ReleaseTag,
+                FileName = update.Package.FileName,
+                Platform = update.Platform,
+                Status = "Download completato · SHA-256 verificato",
+                UpdatedAt = DateTime.UtcNow
+            });
+            SaveLocalState();
+
+            using var process = _installer.StartSelfUpdate(downloaded, update.Platform);
+            _status.Text = "Setup Lunar avviato. L'applicazione si chiuderà per consentire l'aggiornamento.";
+            Close();
+        }
+        catch (Exception ex)
+        {
+            progressWindow.Close();
+            _status.Text = "Aggiornamento Lunar non completato.";
+            await ShowMessageAsync("Errore aggiornamento Lunar", ex.Message);
         }
     }
 

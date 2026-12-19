@@ -23,14 +23,19 @@ public sealed class PackageInstaller
             return false;
 
         var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length != 4
-            || segments[0] != "download"
-            || segments[1] != "apps"
-            || segments[3] != routePlatform
-            || string.IsNullOrEmpty(segments[2])
-            || segments[2] is "." or ".."
-            || segments[2].Contains("..")
-            || !segments[2].All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-'))
+        var lunarSelfUpdate = segments.Length == 3
+            && segments[0] == "download"
+            && segments[1] == "lunar"
+            && segments[2] == routePlatform;
+        var catalogPackage = segments.Length == 4
+            && segments[0] == "download"
+            && segments[1] == "apps"
+            && segments[3] == routePlatform
+            && !string.IsNullOrEmpty(segments[2])
+            && segments[2] is not ("." or "..")
+            && !segments[2].Contains("..")
+            && segments[2].All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-');
+        if (!lunarSelfUpdate && !catalogPackage)
             return false;
 
         return string.Equals(
@@ -125,6 +130,40 @@ public sealed class PackageInstaller
             try { if (File.Exists(partialPath)) File.Delete(partialPath); } catch { }
             throw;
         }
+    }
+
+    public Process StartSelfUpdate(string downloadedFile, string selectedPlatform)
+    {
+        if (!File.Exists(downloadedFile))
+            throw new FileNotFoundException("Il pacchetto Lunar scaricato non è più presente.", downloadedFile);
+
+        if (OperatingSystem.IsWindows() && selectedPlatform == "windows"
+            && downloadedFile.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return Process.Start(new ProcessStartInfo
+            {
+                FileName = downloadedFile,
+                UseShellExecute = true
+            }) ?? throw new InvalidOperationException("Non è stato possibile avviare il setup di aggiornamento Lunar.");
+        }
+
+        if (OperatingSystem.IsLinux() && selectedPlatform == "rpm"
+            && downloadedFile.EndsWith(".rpm", StringComparison.OrdinalIgnoreCase))
+        {
+            var pkexec = FindExecutable("pkexec")
+                ?? throw new InvalidOperationException("pkexec non è disponibile. Il pacchetto è verificato e si trova in Download/Lunar; installalo con il gestore software.");
+            var dnf = FindExecutable("dnf")
+                ?? throw new InvalidOperationException("dnf non è disponibile su questo sistema. Il pacchetto è verificato e si trova in Download/Lunar.");
+            var start = new ProcessStartInfo { FileName = pkexec, UseShellExecute = false };
+            start.ArgumentList.Add(dnf);
+            start.ArgumentList.Add("install");
+            start.ArgumentList.Add("--assumeyes");
+            start.ArgumentList.Add(downloadedFile);
+            return Process.Start(start)
+                ?? throw new InvalidOperationException("Non è stato possibile avviare l'aggiornamento RPM.");
+        }
+
+        throw new InvalidOperationException("Il pacchetto Lunar non è compatibile con il sistema operativo corrente.");
     }
 
     public async Task<string> InstallAsync(string downloadedFile, string selectedPlatform, CancellationToken cancellationToken = default)
