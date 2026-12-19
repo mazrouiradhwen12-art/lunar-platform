@@ -731,10 +731,17 @@ async function handleApi(request, env) {
     const expectedRepositories = ["mazrouiradhwen12-art/lunar-apps", "mazrouiradhwen12-art/lunar-apps-staging"];
     if (!expectedRepositories.includes(repository)) return json({ error: "Repository file non autorizzato." }, 403);
     await env.DB.prepare("UPDATE lunar_files SET status='deleting', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
-    const response = await fetch("https://api.github.com/repos/" + repository + "/releases/assets/" + Number(row.github_asset_id), {
-      method: "DELETE",
-      headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + env.GITHUB_TOKEN, "User-Agent": "Lunar-Worker", "X-GitHub-Api-Version": "2022-11-28" }
-    });
+    let response;
+    try {
+      response = await fetch("https://api.github.com/repos/" + repository + "/releases/assets/" + Number(row.github_asset_id), {
+        method: "DELETE",
+        headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + env.GITHUB_TOKEN, "User-Agent": "Lunar-Worker", "X-GitHub-Api-Version": "2022-11-28" }
+      });
+    } catch (error) {
+      await env.DB.prepare("UPDATE lunar_files SET status='reconciliation', reconciliation_error=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind("Connessione GitHub non riuscita: " + String(error.message || error).slice(0, 250), row.id).run();
+      return json({ error: "GitHub non raggiungibile. File marcato da riconciliare.", reconciliation: true }, 502);
+    }
     if (response.status === 204 || response.status === 404) {
       await env.DB.prepare("DELETE FROM lunar_files WHERE id=?").bind(row.id).run();
       return json({ ok: true, deleted: row.id });
