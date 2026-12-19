@@ -1,3 +1,4 @@
+using Lunar.Desktop;
 using Lunar.Desktop.Services;
 
 static void Check(bool condition, string message)
