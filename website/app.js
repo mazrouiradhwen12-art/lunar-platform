@@ -421,12 +421,32 @@
     }
   }
   $$("[data-media-url]").forEach(field => field.addEventListener("input", refreshMediaPreviews));
+  function uploadRawImage(file, tag, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", API + "/admin/github/image");
+      xhr.withCredentials = true;
+      xhr.setRequestHeader("Content-Type", file.type);
+      xhr.setRequestHeader("X-Lunar-File-Name", file.name);
+      xhr.setRequestHeader("X-Lunar-Release-Tag", tag);
+      xhr.upload.onprogress = event => {
+        if (event.lengthComputable && onProgress) onProgress(Math.round(event.loaded / event.total * 100));
+      };
+      xhr.onerror = () => reject(new Error("Connessione interrotta durante il caricamento dell'immagine."));
+      xhr.onload = () => {
+        let result = {};
+        try { result = JSON.parse(xhr.responseText || "{}"); } catch {}
+        if (xhr.status < 200 || xhr.status >= 300) return reject(new Error(result.error || "Caricamento immagine non riuscito: HTTP " + xhr.status));
+        resolve(result);
+      };
+      xhr.send(file);
+    });
+  }
   async function uploadMedia(input) {
     const files = [...(input.files || [])];
     if (!files.length) return;
-    const tag = $("#imageReleaseTag")?.value || "";
+    const tag = $("#imageReleaseTag")?.value || "lunar-media";
     const status = $("#imageUploadMessage");
-    if (!tag) $("#imageReleaseTag").value = "lunar-media";
     const target = input.dataset.imageTarget;
     input.disabled = true;
     try {
@@ -434,10 +454,9 @@
         if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type) || !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
           throw new Error("Formato non supportato: usa PNG, JPG, WEBP o GIF.");
         }
-        if (file.size < 1 || file.size > 10 * 1024 * 1024) {
-          throw new Error("Ogni immagine deve pesare al massimo 10 MB.");
+        if (file.size < 12 || file.size > 10 * 1024 * 1024) {
+          throw new Error("Ogni immagine deve pesare da 12 byte a 10 MB.");
         }
-        // Anteprima locale immediata, indipendente dal caricamento GitHub.
         const localUrl = URL.createObjectURL(file);
         if (target === "screenshots") {
           const preview = document.createElement("img");
@@ -450,11 +469,10 @@
           const preview = previewId ? $("#" + previewId) : null;
           if (preview) { preview.src = localUrl; preview.hidden = false; }
         }
-        status.textContent = "Anteprima pronta · caricamento online di " + file.name + "…";
-        const payload = new FormData();
-        payload.set("tag", tag);
-        payload.set("file", file, file.name);
-        const result = await api("/admin/github/image", { method: "POST", body: payload });
+        status.textContent = "Anteprima pronta · caricamento online di " + file.name + "… 0%";
+        const result = await uploadRawImage(file, tag, percent => {
+          status.textContent = "Caricamento immagine su GitHub… " + percent + "%";
+        });
         const url = safeHttpUrl(result.asset?.url || "");
         if (!url) throw new Error("GitHub non ha restituito un URL HTTPS valido.");
         const form = $("#appEditor");
@@ -465,7 +483,9 @@
           setField(form, target, url);
         }
         refreshMediaPreviews();
+        URL.revokeObjectURL(localUrl);
         status.textContent = "Caricata e salvata online: " + file.name;
+        await loadFileDashboard();
       }
       toast(files.length === 1 ? "Immagine caricata e collegata." : "Immagini caricate e collegate.");
     } catch (error) {
