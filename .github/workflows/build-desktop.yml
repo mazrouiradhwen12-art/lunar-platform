@@ -12,7 +12,7 @@ on:
       - "website/**"
       - ".github/workflows/**"
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "rebuild/lunar-platform-v2" ]
     paths:
       - "desktop/**"
       - "installer/**"
