@@ -296,7 +296,7 @@ test("media proxy streams image assets even when GitHub does not provide an asse
   try {
     const response = await releaseDownload(
       new Request("https://lunar.example/media/lunar-media/icon.png"),
-      {}
+      env
     );
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("Content-Type"), "image/png");
