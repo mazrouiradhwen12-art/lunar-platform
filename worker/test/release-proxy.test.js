@@ -307,6 +307,84 @@ test("media proxy streams image assets even when GitHub does not provide an asse
 });
 
 
+test("download counts include full requests and byte-zero ranges but exclude resumed ranges", async () => {
+  const digestValue = "d".repeat(64);
+  const updates = [];
+  const manifest = {
+    packages: {
+      rpm: {
+        releaseTag: "app-demo-v1.0.0",
+        fileName: "demo.rpm",
+        sha256: digestValue,
+        size: 100,
+        assetId: 44
+      }
+    },
+    compatibility: { fedora: { available: true }, nobara: { available: false } }
+  };
+  const db = {
+    prepare(sql) {
+      const statement = {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() { return { manifest_json: JSON.stringify(manifest) }; },
+        async run() { updates.push({ sql, values: this.values }); return { success: true }; }
+      };
+      return statement;
+    }
+  };
+  const testEnv = { ...env, DB: db };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/releases/tags/app-demo-v1.0.0")) {
+      return Response.json({
+        tag_name: "app-demo-v1.0.0",
+        assets: [{ id: 44, name: "demo.rpm", size: 100, digest: "sha256:" + digestValue }]
+      });
+    }
+    if (url.pathname.endsWith("/releases/assets/44")) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://release-assets.githubusercontent.com/demo.rpm" }
+      });
+    }
+    if (url.hostname === "release-assets.githubusercontent.com") {
+      const range = new Headers(init.headers).get("Range");
+      return new Response("0123456789", {
+        status: range ? 206 : 200,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": "10",
+          ...(range ? { "Content-Range": range.replace("bytes=", "bytes/") + "/100" } : {})
+        }
+      });
+    }
+    throw new Error("Unexpected request: " + url.href);
+  };
+  try {
+    for (const range of [null, "bytes=20-29", "bytes=0-9"]) {
+      const waits = [];
+      const response = await releaseDownload(
+        new Request("https://lunar.example/download/apps/demo/rpm?sha256=" + digestValue, {
+          headers: range ? { Range: range } : {}
+        }),
+        testEnv,
+        { waitUntil(promise) { waits.push(promise); } }
+      );
+      assert.ok(response.status === 200 || response.status === 206);
+      await response.text();
+      await Promise.all(waits);
+    }
+    assert.equal(updates.length, 2, "Only the full download and the range starting at byte zero should be counted.");
+    assert.ok(updates.every(update => update.sql.includes("download_count=download_count+1")));
+    assert.deepEqual(updates.map(update => update.values), [
+      ["mazrouiradhwen12-art/lunar-apps", 44],
+      ["mazrouiradhwen12-art/lunar-apps", 44]
+    ]);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("release proxy returns 400 for malformed Range without fetching the asset", async () => {
   let assetRequests = 0;
   const restoreFetch = withFetch(async input => {
