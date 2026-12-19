@@ -133,6 +133,7 @@ test("creating an existing app ID returns 409 instead of overwriting it", async 
       name: "Demo App",
       version: "1.0.0",
       category: "Utility",
+      shortDescription: "A test utility.",
       description: "Test application",
       status: "draft"
     })
@@ -488,6 +489,7 @@ test("published catalog rejects Fedora/Nobara availability without an RPM even w
     name: "Linux Without RPM",
     version: "1.0.0",
     category: "Utility",
+    shortDescription: "Manifest di prova.",
     description: "Test manifest",
     status: "published",
     compatibility: {
@@ -556,4 +558,120 @@ test("published catalog rejects Windows availability without an EXE even when an
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /Windows.*EXE/i);
   assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")), false);
+});
+
+
+test("catalog rejects non-semver versions, unknown categories, and missing short descriptions", async () => {
+  const cases = [
+    { version: "v1.2", category: "Utility", shortDescription: "Descrizione breve." },
+    { version: "1.2.3", category: "Categoria inventata", shortDescription: "Descrizione breve." },
+    { version: "1.2.3", category: "Utility", shortDescription: " " }
+  ];
+  for (let index = 0; index < cases.length; index++) {
+    const env = createEnv();
+    const cookie = await login(env);
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "invalid-manifest-" + index,
+        name: "Invalid Manifest",
+        version: cases[index].version,
+        category: cases[index].category,
+        shortDescription: cases[index].shortDescription,
+        description: "Valid full description.",
+        status: "draft"
+      })
+    }), env);
+    assert.equal(response.status, 400);
+    assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")), false);
+  }
+});
+
+test("catalog rejects non-numeric or non-positive package sizes", async () => {
+  for (const size of ["25 MB", "0", "-1", "1.5", null]) {
+    const env = createEnv();
+    const cookie = await login(env);
+    const manifest = {
+      id: "bad-size",
+      name: "Bad Size",
+      version: "1.0.0",
+      category: "Utility",
+      shortDescription: "Package size test.",
+      description: "Valid full description.",
+      status: "draft",
+      packages: {
+        windows: {
+          url: "https://downloads.example.test/setup.exe",
+          fileName: "setup.exe",
+          size,
+          sha256: "a".repeat(64)
+        }
+      }
+    };
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie, "Content-Type": "application/json" },
+      body: JSON.stringify(manifest)
+    }), env);
+    assert.equal(response.status, 400, "Invalid size should be rejected: " + String(size));
+  }
+});
+
+test("catalog rejects duplicate and unsupported architecture entries", async () => {
+  for (const architectures of [["x64", "amd64"], ["sparc"], ["x86_64", "x86_64"]]) {
+    const env = createEnv();
+    const cookie = await login(env);
+    const manifest = {
+      id: "duplicate-architectures",
+      name: "Duplicate Architectures",
+      version: "1.0.0",
+      category: "Utility",
+      shortDescription: "Architecture validation test.",
+      description: "Valid full description.",
+      status: "draft",
+      compatibility: { windows: { architectures } }
+    };
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie, "Content-Type": "application/json" },
+      body: JSON.stringify(manifest)
+    }), env);
+    assert.equal(response.status, 400);
+  }
+});
+
+test("manifest normalization removes placeholder guides and empty troubleshooting rows", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const manifest = {
+    id: "guide-cleanup",
+    name: "Guide Cleanup",
+    version: "1.0.0",
+    category: "Utility",
+    shortDescription: "Placeholder guide test.",
+    description: "Valid full description.",
+    status: "draft",
+    guides: {
+      windows: { instructions: "Coming soon..." },
+      wine: { instructions: "   " },
+      linuxGui: { instructions: "Install using the software center." },
+      terminal: { commands: ["COMING SOON", "sudo dnf install ./demo.rpm"] },
+      troubleshooting: [
+        { problem: "Coming soon", solution: "Coming soon" },
+        { problem: "Cannot start", solution: "Check dependencies" }
+      ]
+    }
+  };
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: { "Origin": "https://lunar.example", "Cookie": cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(manifest)
+  }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.manifest.guides.windows.instructions, "");
+  assert.equal(data.manifest.guides.wine.instructions, "");
+  assert.deepEqual(data.manifest.guides.terminal.commands, ["sudo dnf install ./demo.rpm"]);
+  assert.deepEqual(data.manifest.guides.troubleshooting, [{ problem: "Cannot start", solution: "Check dependencies" }]);
 });

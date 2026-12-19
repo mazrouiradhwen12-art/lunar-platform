@@ -80,6 +80,43 @@ function validHttps(value) {
   if (!value) return true;
   try { return new URL(value).protocol === "https:"; } catch { return false; }
 }
+const APP_CATEGORIES = new Set([
+  "Produttività", "Giochi", "Grafica e design", "Multimedia", "Internet",
+  "Sviluppo", "Sistema", "Sicurezza", "Istruzione", "Utility", "Altro"
+]);
+const SEMVER_PATTERN = /^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$/;
+const ARCH_ALIASES = new Map([
+  ["x64", "x86_64"], ["amd64", "x86_64"], ["x86_64", "x86_64"],
+  ["arm64", "aarch64"], ["aarch64", "aarch64"], ["x86", "x86"]
+]);
+function numericBytes(value) {
+  if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? value : 0;
+  if (typeof value === "string" && /^\\d+$/.test(value.trim())) {
+    const number = Number(value.trim());
+    return Number.isSafeInteger(number) && number > 0 ? number : 0;
+  }
+  return 0;
+}
+function normalizeArchitectures(value) {
+  return safeArray(value, 8).map(item => {
+    const raw = safeText(item, 30).toLowerCase();
+    return ARCH_ALIASES.get(raw) || raw;
+  });
+}
+function hasUniqueAllowedArchitectures(value) {
+  if (!Array.isArray(value)) return false;
+  const canonical = value.map(item => ARCH_ALIASES.get(String(item).trim().toLowerCase()) || String(item).trim().toLowerCase());
+  return canonical.every(item => ["x86_64", "aarch64", "x86"].includes(item))
+    && new Set(canonical).size === canonical.length;
+}
+function isSemver(value) {
+  return typeof value === "string" && SEMVER_PATTERN.test(value);
+}
+function isPlaceholder(value) {
+  const clean = safeText(value, 12000);
+  return !clean || /^(coming\\s+soon|da\\s+definire|in\\s+arrivo|tbd|todo)(?:[.!…\\s]*)$/i.test(clean);
+}
+
 function normalizeManifest(input, id) {
   const m = input && typeof input === "object" ? input : {};
   const packages = m.packages && typeof m.packages === "object" ? m.packages : {};
@@ -94,11 +131,13 @@ function normalizeManifest(input, id) {
     return {
       url: safeText(p.url, 1000),
       fileName: safeText(p.fileName, 180),
-      size: safeText(p.size, 40),
+      size: numericBytes(p.size),
       sha256: safeText(p.sha256, 64).toLowerCase(),
-      version: safeText(p.version, 40),
+      version: safeText(p.version || m.version, 40),
       releaseUrl: safeText(p.releaseUrl, 1000),
-      architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30))
+      releaseTag: safeText(p.releaseTag, 90),
+      assetId: Number.isSafeInteger(Number(p.assetId)) && Number(p.assetId) > 0 ? Number(p.assetId) : null,
+      architectures: normalizeArchitectures(p.architectures)
     };
   };
   const cleanCompatibility = value => {
@@ -106,20 +145,21 @@ function normalizeManifest(input, id) {
     return {
       available: p.available === true,
       minimumVersion: safeText(p.minimumVersion, 60),
-      architectures: safeArray(p.architectures, 8).map(v => safeText(v, 30)),
+      architectures: normalizeArchitectures(p.architectures),
       installModes: safeArray(p.installModes, 8).map(v => safeText(v, 40))
     };
   };
   const cleanTextGuide = value => {
     const guide = value && typeof value === "object" ? value : {};
-    return { instructions: safeText(guide.instructions, 12000) };
+    const instructions = safeText(guide.instructions, 12000);
+    return { instructions: isPlaceholder(instructions) ? "" : instructions };
   };
   const terminal = guides.terminal && typeof guides.terminal === "object" ? guides.terminal : {};
   const cleanTroubleshooting = safeArray(guides.troubleshooting, 30).map(entry => {
     if (typeof entry === "string") return { problem: safeText(entry, 500), solution: "" };
     const item = entry && typeof entry === "object" ? entry : {};
     return { problem: safeText(item.problem, 500), solution: safeText(item.solution, 1500) };
-  });
+  }).filter(item => item.problem && !isPlaceholder(item.problem));
   return {
     id,
     name: safeText(m.name, 120),
@@ -149,7 +189,7 @@ function normalizeManifest(input, id) {
       windows: cleanTextGuide(guides.windows),
       wine: cleanTextGuide(guides.wine),
       linuxGui: cleanTextGuide(guides.linuxGui),
-      terminal: { commands: safeArray(terminal.commands, 30).map(v => safeText(v, 1000)) },
+      terminal: { commands: safeArray(terminal.commands, 30).map(v => safeText(v, 1000)).filter(v => !isPlaceholder(v)) },
       troubleshooting: cleanTroubleshooting
     },
     changelog: safeArray(m.changelog, 30).map(v => safeText(v, 500)),
@@ -159,6 +199,20 @@ function normalizeManifest(input, id) {
   };
 }
 function isSafeManifest(m) {
+  if (!m.name || !isSemver(m.version) || !APP_CATEGORIES.has(m.category) || !m.shortDescription) return false;
+  const architectureLists = [
+    m.packages.windows.architectures, m.packages.rpm.architectures,
+    m.compatibility.windows.architectures, m.compatibility.fedora.architectures,
+    m.compatibility.nobara.architectures
+  ];
+  if (!architectureLists.every(hasUniqueAllowedArchitectures)) return false;
+
+  for (const pkg of [m.packages.windows, m.packages.rpm]) {
+    const hasAnyPackageField = Boolean(pkg.url || pkg.fileName || pkg.sha256 || pkg.releaseUrl || pkg.releaseTag || pkg.size);
+    if (hasAnyPackageField && (!numericBytes(pkg.size) || !/^[a-f0-9]{64}$/.test(pkg.sha256 || ""))) return false;
+    if (pkg.version && !isSemver(pkg.version)) return false;
+  }
+
   const urls = [
     m.graphics.icon, m.graphics.banner, m.graphics.cover,
     ...m.graphics.screenshots,
@@ -166,9 +220,6 @@ function isSafeManifest(m) {
     m.packages.rpm.url, m.packages.rpm.releaseUrl
   ];
   if (!urls.every(validHttps)) return false;
-  for (const p of [m.packages.windows, m.packages.rpm]) {
-    if (p.sha256 && !/^[a-f0-9]{64}$/.test(p.sha256)) return false;
-  }
   return true;
 }
 async function parseBody(request) {
@@ -350,7 +401,7 @@ async function handleApi(request, env) {
       return json({ error: "Nome, versione, categoria e descrizione sono obbligatori." }, 400);
     }
     const manifest = normalizeManifest(body, id);
-    if (!isSafeManifest(manifest)) return json({ error: "Gli URL devono essere HTTPS e gli SHA-256 devono contenere 64 caratteri esadecimali." }, 400);
+    if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
     const availabilityError = platformAvailabilityError(manifest);
     if (availabilityError) return json({ error: availabilityError }, 400);
     if (manifest.status === "published") {
@@ -384,7 +435,7 @@ async function handleApi(request, env) {
     if (!exists) return json({ error: "Applicazione non trovata." }, 404);
     const manifest = normalizeManifest(body, id);
     if (!manifest.name || !manifest.version || !manifest.category || !manifest.description) return json({ error: "Completa nome, versione, categoria e descrizione." }, 400);
-    if (!isSafeManifest(manifest)) return json({ error: "URL non sicuro o checksum SHA-256 non valido." }, 400);
+    if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
     const availabilityError = platformAvailabilityError(manifest);
     if (availabilityError) return json({ error: availabilityError }, 400);
     if (manifest.status === "published") {
