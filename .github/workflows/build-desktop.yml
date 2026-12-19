@@ -80,12 +80,15 @@ jobs:
           assert.ok(html.includes("<h2>Wine</h2>"));
           assert.ok(app.includes("showReleaseStatus"));
           assert.ok(app.includes("Keep the editor contents so Windows and RPM assets can be selected in sequence"));
-          assert.ok(html.includes('id="releaseUploadForm"'));
+          assert.ok(html.includes('data-package-upload="windows"') && html.includes('data-package-upload="rpm"'), "Per-app package file inputs are required");
+          assert.ok(html.includes('id="fileDashboardList"') && html.includes('id="loadFiles"'), "Admin file dashboard is required");
           assert.match(html, /<input name="version" required[^>]*pattern="/, "Version field must validate SemVer before submission");
           assert.match(html, /<textarea name="shortDescription" required/, "Short description must be mandatory in the admin form");
           assert.ok(app.includes("/admin/github/upload"));
           assert.ok(worker.includes("/api/admin/github/upload"));
           assert.ok(worker.includes("/api/admin/github/image"));
+          assert.ok(!worker.includes("request.formData()") && !worker.includes("file.arrayBuffer()"), "Worker uploads must use raw streams, not multipart or full-file buffering");
+          assert.ok(worker.includes("APPS_REPOSITORY") && worker.includes("lunar_files"), "Environment-specific app repository and D1 file registry are required");
           console.log("Website navigation, downloads, Wine card and admin upload routes OK");
           NODE
       - name: Verify Worker and desktop package metadata contract
