@@ -121,6 +121,8 @@ test("public catalog exposes numeric package sizes for the desktop C# contract",
         fileName: "Lunar-Setup.exe",
         size: 12345,
         sha256,
+        releaseTag: "v1.2.3",
+        assetId: 41,
         architectures: ["x86_64"]
       },
       rpm: {}
@@ -134,7 +136,7 @@ test("public catalog exposes numeric package sizes for the desktop C# contract",
   assert.equal(typeof app.packages.windows.size, "number");
   assert.equal(app.packages.windows.size, 12345);
   assert.equal(app.packages.windows.releaseTag, "v1.2.3");
-  assert.equal(app.packages.windows.assetId, null);
+  assert.equal(app.packages.windows.assetId, 41);
   assert.equal(app.packages.windows.url, "https://lunar.example/download/apps/demo-app/windows?sha256=" + sha256);
 });
 
