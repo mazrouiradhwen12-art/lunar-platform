@@ -399,6 +399,7 @@ test("package uploads use the environment-specific apps repository, create a pre
     const mock = mockPackageGitHub(repository);
     try {
       const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+      const expectedSha = createHash("sha256").update(bytes).digest("hex");
       const request = rawPackageRequest(cookie, bytes);
       assert.equal(request.headers.get("X-Lunar-SHA256"), null);
       assert.equal(request.headers.get("X-Lunar-File-Size"), null);
@@ -406,8 +407,8 @@ test("package uploads use the environment-specific apps repository, create a pre
       assert.equal(response.status, 200);
       const data = await response.json();
       assert.equal(data.asset.releaseTag, "app-demo-app-v1.2.3");
-      assert.equal(data.asset.sha256, "a".repeat(64));
-      assert.equal(data.asset.url, "https://lunar.example/download/apps/demo-app/rpm?sha256=" + "a".repeat(64));
+      assert.equal(data.asset.sha256, expectedSha);
+      assert.equal(data.asset.url, "https://lunar.example/download/apps/demo-app/rpm?sha256=" + expectedSha);
       assert.ok(mock.calls.some(call => call.url.endsWith("/releases") && call.method === "POST"), "A per-app prerelease must be created.");
       assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_files")), "The package must be registered in D1.");
       assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("UPDATE lunar_apps_v2 SET manifest_json")), "The app manifest must be linked to the uploaded package.");
