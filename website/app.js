@@ -353,6 +353,8 @@
       setField(form, prefix + "Size", platform?.size);
       setField(form, prefix + "Sha", platform?.sha256);
       setField(form, prefix + "Release", platform?.releaseUrl);
+      setField(form, prefix + "ReleaseTag", platform?.releaseTag);
+      setField(form, prefix + "AssetId", platform?.assetId);
     }
     const guides = app.guides || {};
     setField(form, "guideWindows", guides.windows?.instructions);
@@ -519,7 +521,8 @@
     const pkg = prefix => ({
       url: get(prefix + "Url"), fileName: get(prefix + "File"), size: get(prefix + "Size"),
       sha256: get(prefix + "Sha").toLowerCase(), releaseUrl: get(prefix + "Release"),
-      version: get("version"), architectures: prefix === "windows" ? csv(get("windowsArch")) : csv(get("fedoraArch") + "," + get("nobaraArch"))
+      version: get("version"), releaseTag: get(prefix + "ReleaseTag"), assetId: Number(get(prefix + "AssetId")) || null,
+      architectures: prefix === "windows" ? csv(get("windowsArch")) : csv(get("fedoraArch") + "," + get("nobaraArch"))
     });
     const os = (name, modes) => ({
       available: bool(name + "Available"),
@@ -560,7 +563,7 @@
       message.textContent = "Applicazione salvata correttamente. Ora puoi caricare i pacchetti nella sezione 05.";
       await loadAdminApps();
       toast("Catalogo aggiornato.");
-      switchAdminTab("apps");
+      switchAdminTab("editor");
     } catch (error) { message.textContent = error.message; }
   });
   async function archiveApp(app) {
@@ -632,6 +635,8 @@
         setField(form, prefix + "Size", String(asset.size || file.size));
         setField(form, prefix + "Sha", asset.sha256 || digest);
         setField(form, prefix + "Release", result.release?.url || "");
+        setField(form, prefix + "ReleaseTag", asset.releaseTag || "");
+        setField(form, prefix + "AssetId", String(asset.id || ""));
         status.textContent = "Caricato e verificato: " + file.name + " · SHA-256 corrispondente.";
         await loadAdminApps();
         await loadFileDashboard();
