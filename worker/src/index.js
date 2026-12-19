@@ -252,6 +252,25 @@ function workerizeManifest(raw, origin) {
   return app;
 }
 
+function packageMatchesPlatform(pkg, extension) {
+  return Boolean(pkg
+    && typeof pkg.url === "string" && validHttps(pkg.url)
+    && typeof pkg.fileName === "string"
+    && pkg.fileName.toLowerCase().endsWith("." + extension)
+    && /^[a-f0-9]{64}$/.test(String(pkg.sha256 || "").toLowerCase()));
+}
+function platformAvailabilityError(manifest) {
+  if (manifest.compatibility.windows.available
+    && !packageMatchesPlatform(manifest.packages.windows, "exe")) {
+    return "Windows è indicato come disponibile ma manca un pacchetto EXE valido.";
+  }
+  if ((manifest.compatibility.fedora.available || manifest.compatibility.nobara.available)
+    && !packageMatchesPlatform(manifest.packages.rpm, "rpm")) {
+    return "Fedora/Nobara sono indicate come disponibili ma manca un pacchetto RPM valido.";
+  }
+  return "";
+}
+
 async function handleApi(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -332,6 +351,8 @@ async function handleApi(request, env) {
     }
     const manifest = normalizeManifest(body, id);
     if (!isSafeManifest(manifest)) return json({ error: "Gli URL devono essere HTTPS e gli SHA-256 devono contenere 64 caratteri esadecimali." }, 400);
+    const availabilityError = platformAvailabilityError(manifest);
+    if (availabilityError) return json({ error: availabilityError }, 400);
     if (manifest.status === "published") {
       const windowsReady = manifest.compatibility.windows.available === true
         && Boolean(manifest.packages.windows.url)
@@ -364,6 +385,8 @@ async function handleApi(request, env) {
     const manifest = normalizeManifest(body, id);
     if (!manifest.name || !manifest.version || !manifest.category || !manifest.description) return json({ error: "Completa nome, versione, categoria e descrizione." }, 400);
     if (!isSafeManifest(manifest)) return json({ error: "URL non sicuro o checksum SHA-256 non valido." }, 400);
+    const availabilityError = platformAvailabilityError(manifest);
+    if (availabilityError) return json({ error: availabilityError }, 400);
     if (manifest.status === "published") {
       const windowsReady = manifest.compatibility.windows.available === true
         && Boolean(manifest.packages.windows.url)

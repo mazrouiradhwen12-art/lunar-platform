@@ -1,78 +1,390 @@
-const OWNER="mazrouiradhwen12-art", REPO="lunar-platform";
-const API="https://api.github.com/repos/"+OWNER+"/"+REPO;
-const ALLOWED=new Set(["api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com","github-production-release-asset-2e65be.s3.amazonaws.com"]);
-function ghHeaders(env,accept="application/vnd.github+json"){
-  const h=new Headers({Accept:accept,"User-Agent":"Lunar-Worker","X-GitHub-Api-Version":"2022-11-28"});
-  const token=env.GITHUB_READ_TOKEN||env.GITHUB_TOKEN;
-  if(!token) throw Object.assign(new Error("Secret GitHub read token non configurato."),{status:503});
-  h.set("Authorization","Bearer "+token); return h;
+const OWNER = "mazrouiradhwen12-art";
+const REPO = "lunar-platform";
+const API = "https://api.github.com/repos/" + OWNER + "/" + REPO;
+const RELEASE_HOSTS = new Set([
+  "api.github.com",
+  "github.com",
+  "release-assets.githubusercontent.com",
+  "objects.githubusercontent.com",
+  "github-production-release-asset-2e65be.s3.amazonaws.com"
+]);
+
+function githubHeaders(env, accept = "application/vnd.github+json") {
+  const headers = new Headers({
+    Accept: accept,
+    "User-Agent": "Lunar-Worker",
+    "X-GitHub-Api-Version": "2022-11-28"
+  });
+  const token = env.GITHUB_READ_TOKEN || env.GITHUB_TOKEN;
+  if (!token) throw Object.assign(new Error("Secret GitHub read token non configurato."), { status: 503 });
+  headers.set("Authorization", "Bearer " + token);
+  return headers;
 }
-async function ghJson(env,path){
-  const key=new Request("https://lunar-edge-cache.invalid/"+path), cache=typeof caches!=="undefined"?caches.default:null;
-  if(cache){const hit=await cache.match(key);if(hit)return hit.json();}
-  const r=await fetch(API+"/"+path,{headers:ghHeaders(env)});
-  if(!r.ok)throw Object.assign(new Error(r.status===403?"GitHub rate limit raggiunto.":"Release GitHub non disponibile."),{status:r.status});
-  const data=await r.json(); if(cache)await cache.put(key,Response.json(data,{headers:{"Cache-Control":"public,max-age=300"}})); return data;
+
+async function githubJson(env, endpoint) {
+  const cacheKey = new Request("https://lunar-edge-cache.invalid/" + endpoint);
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached.json();
+  }
+
+  const response = await fetch(API + "/" + endpoint, { headers: githubHeaders(env) });
+  if (!response.ok) {
+    const limited = response.status === 403 || response.status === 429;
+    const message = limited
+      ? "GitHub API rate limit raggiunto. Usa la cache e riprova dopo il reset."
+      : "Release GitHub non disponibile.";
+    throw Object.assign(new Error(message), {
+      status: response.status,
+      retryAfter: response.headers.get("Retry-After") || "",
+      rateLimitReset: response.headers.get("X-RateLimit-Reset") || ""
+    });
+  }
+
+  const data = await response.json();
+  if (cache) {
+    await cache.put(cacheKey, Response.json(data, {
+      headers: { "Cache-Control": "public, max-age=300" }
+    }));
+  }
+  return data;
 }
-function findAsset(release,name){return(release.assets||[]).find(a=>a.name===name&&Number(a.id)>0)||null;}
-function digest(a){const d=String(a?.digest||"").replace(/^sha256:/i,"").toLowerCase();return/^[a-f0-9]{64}$/.test(d)?d:"";}
-async function getDigest(env, release, asset) {
-  // Accept only GitHub's published SHA-256 asset digest; never buffer the asset body.
-  return digest(asset);
+
+function findAsset(release, name) {
+  return (release.assets || []).find(asset =>
+    asset.name === name && Number.isSafeInteger(Number(asset.id)) && Number(asset.id) > 0
+  ) || null;
 }
-async function upstream(env,a,request){
-  let url=new URL(API+"/releases/assets/"+Number(a.id)), method=request.method==="HEAD"?"HEAD":"GET";
-  const range=request.headers.get("Range");let h=ghHeaders(env,"application/octet-stream");if(range)h.set("Range",range);
-  let r=await fetch(url,{method,headers:h,redirect:"manual"});
-  for(let n=0;[301,302,303,307,308].includes(r.status);n++){
-    if(n>=3)return new Response("Too many redirects",{status:502});
-    const loc=r.headers.get("Location");if(!loc)return new Response("Invalid redirect",{status:502});
-    url=new URL(loc,url);if(url.protocol!=="https:"||!ALLOWED.has(url.hostname))return new Response("Host not allowed",{status:502});
-    h=new Headers({Accept:"application/octet-stream"});if(range)h.set("Range",range);
-    r=await fetch(url,{method,headers:h,redirect:"manual"});
-  }return r;
+
+function releaseDigest(asset) {
+  const value = String(asset?.digest || "").replace(/^sha256:/i, "").toLowerCase();
+  return /^[a-f0-9]{64}$/.test(value) ? value : "";
 }
-async function stream(request,env,a,d,ctx,image=false){
-  const range=request.headers.get("Range"),cache=typeof caches!=="undefined"?caches.default:null;
-  const key=new Request(new URL("/__lunar_asset_cache__/"+a.id+"/"+d,request.url));
-  if(cache&&!range&&request.method==="GET"){const hit=await cache.match(key);if(hit)return hit;}
-  const r=await upstream(env,a,request);
-  if(r.status!==200&&r.status!==206&&r.status!==416)return new Response("Asset unavailable",{status:r.status===404?404:502});
-  const type=(r.headers.get("Content-Type")||a.content_type||"").split(";")[0].toLowerCase();
-  if(image&&(!type.startsWith("image/")||Number(a.size)>10*1024*1024)){await r.body?.cancel();return new Response("Invalid image",{status:415});}
-  const h=new Headers({"Content-Type":image?type:"application/octet-stream","X-Content-Type-Options":"nosniff","Accept-Ranges":"bytes","Cache-Control":range?"private,no-store":"public,max-age=3600,s-maxage=86400,immutable"});
-  for(const n of ["Content-Length","Content-Range","ETag","Last-Modified"]){const v=r.headers.get(n);if(v)h.set(n,v);}
-  if(!image)h.set("Content-Disposition","attachment; filename=\""+String(a.name).replace(/[^A-Za-z0-9._ -]/g,"_")+"\"");
-  const out=new Response(request.method==="HEAD"?null:r.body,{status:r.status,headers:h});
-  if(cache&&ctx&&!range&&request.method==="GET"&&out.status===200)ctx.waitUntil(cache.put(key,out.clone()).catch(()=>{}));
-  return out;
+
+function validAssetName(name, extensionPattern = /\.(exe|rpm)$/i) {
+  return typeof name === "string"
+    && /^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(name)
+    && !name.includes("..")
+    && extensionPattern.test(name);
 }
-export async function lunarMetadata(request,env){
-  try{const r=await ghJson(env,"releases/latest"),origin=new URL(request.url).origin;
-    const make=async(a,os)=>{if(!a)return null;const sha=await getDigest(env,r,a);if(!sha)return null;return{name:a.name,size:Number(a.size),sha256:sha,version:r.tag_name,url:origin+"/download/lunar/"+os+"?sha256="+sha};};
-    const win=await make(findAsset(r,"Lunar-Setup.exe"),"windows");
-    const rpmAsset=(r.assets||[]).find(a=>/\.rpm$/i.test(a.name||"")&&/x86_64\.rpm$/i.test(a.name||""));
-    return Response.json({version:r.tag_name,publishedAt:r.published_at,windows:win,rpm:await make(rpmAsset,"rpm")},{headers:{"Cache-Control":"public,max-age=60,stale-while-revalidate=300"}});
-  }catch(e){return Response.json({error:e.message},{status:e.status||502});}
+
+function queryParametersAllowed(url, allowSha256) {
+  const entries = [...url.searchParams.entries()];
+  if (!allowSha256) return entries.length === 0;
+  if (entries.some(([key]) => key !== "sha256")) return false;
+  return entries.filter(([key]) => key === "sha256").length <= 1;
 }
-export async function releaseDownload(request,env,ctx){
-  const u=new URL(request.url);if(!["GET","HEAD"].includes(request.method))return new Response("Method not allowed",{status:405});
-  const lunar=u.pathname.match(/^\/download\/lunar\/(windows|rpm)$/);
-  if(lunar){const r=await ghJson(env,"releases/latest");const a=lunar[1]==="windows"?findAsset(r,"Lunar-Setup.exe"):(r.assets||[]).find(x=>/\.rpm$/i.test(x.name||"")&&/x86_64\.rpm$/i.test(x.name||""));
-    if(!a)return new Response("Package unavailable",{status:404});const d=await getDigest(env,r,a);if(!d)return new Response("SHA-256 unavailable",{status:503});
-    if(u.searchParams.has("sha256")&&u.searchParams.get("sha256")!==d)return new Response("Checksum changed",{status:409});return stream(request,env,a,d,ctx);}
-  const app=u.pathname.match(/^\/download\/apps\/([a-z0-9-]+)\/(windows|rpm)$/);
-  if(app){const row=await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id=? AND status='published'").bind(app[1]).first();if(!row)return new Response("App not found",{status:404});
-    const m=JSON.parse(row.manifest_json),p=app[2]==="windows"?m.packages.windows:m.packages.rpm;
-    const available=app[2]==="windows"?m.compatibility.windows.available:(m.compatibility.fedora.available||m.compatibility.nobara.available);
-    let tag=p?.releaseTag; if(!tag){try{const u=new URL(p?.releaseUrl||"");tag=u.pathname.split("/")[5]||"";}catch{}}
-    if(!available||!tag||!p?.fileName||!p?.sha256||u.searchParams.get("sha256")!==p.sha256)return new Response("Package unavailable",{status:404});
-    const r=await ghJson(env,"releases/tags/"+encodeURIComponent(tag)),a=findAsset(r,p.fileName),d=a?await getDigest(env,r,a):"";
-    if(!a||d!==p.sha256||Number(a.size)!==Number(p.size))return new Response("Package metadata mismatch",{status:409});return stream(request,env,a,d,ctx);}
-  const media=u.pathname.match(/^\/media\/([A-Za-z0-9._-]+)\/([^/]+)$/);
-  if(media){const name=decodeURIComponent(media[2]);if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,179}\.(png|jpe?g|webp|gif)$/i.test(name))return new Response("Invalid image name",{status:400});
-    const r=await ghJson(env,"releases/tags/"+encodeURIComponent(media[1])),a=findAsset(r,name);
-    if(!a||Number(a.size)>10*1024*1024||!String(a.content_type||"").startsWith("image/"))return new Response("Invalid image",{status:415});
-    return stream(request,env,a,digest(a)||"image",ctx,true);}
-  return new Response("Not found",{status:404});
+
+function validRangeHeader(value, assetSize) {
+  if (!value) return true;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(value.trim());
+  if (!match || (!match[1] && !match[2])) return false;
+
+  const start = match[1] ? Number(match[1]) : null;
+  const end = match[2] ? Number(match[2]) : null;
+  const size = Number(assetSize);
+
+  if (start !== null && (!Number.isSafeInteger(start) || start < 0)) return false;
+  if (end !== null && (!Number.isSafeInteger(end) || end < 0)) return false;
+  if (start !== null && end !== null && end < start) return false;
+  if (start === null && end === 0) return false;
+  if (Number.isSafeInteger(size) && size > 0 && start !== null && start >= size) return false;
+  return true;
+}
+
+function rangeNotSatisfiable(assetSize) {
+  const size = Number.isSafeInteger(Number(assetSize)) && Number(assetSize) >= 0
+    ? String(Number(assetSize))
+    : "*";
+  return new Response(null, {
+    status: 416,
+    headers: {
+      "Accept-Ranges": "bytes",
+      "Content-Range": "bytes */" + size,
+      "Cache-Control": "private, no-store",
+      "Content-Length": "0"
+    }
+  });
+}
+
+async function fetchGitHubAsset(env, asset, request) {
+  let url = new URL(API + "/releases/assets/" + Number(asset.id));
+  const method = request.method === "HEAD" ? "HEAD" : "GET";
+  const range = request.headers.get("Range");
+
+  let headers = githubHeaders(env, "application/octet-stream");
+  if (range) headers.set("Range", range);
+
+  let response = await fetch(url, { method, headers, redirect: "manual" });
+  for (let redirects = 0; [301, 302, 303, 307, 308].includes(response.status); redirects++) {
+    if (redirects >= 3) return new Response("Troppi redirect GitHub.", { status: 502 });
+
+    const location = response.headers.get("Location");
+    if (!location) return new Response("Redirect GitHub senza Location.", { status: 502 });
+
+    try {
+      url = new URL(location, url);
+    } catch {
+      return new Response("Redirect GitHub non valido.", { status: 502 });
+    }
+
+    // Check every redirect target before performing the next request.
+    if (url.protocol !== "https:" || !RELEASE_HOSTS.has(url.hostname)) {
+      return new Response("Host di download non autorizzato.", { status: 502 });
+    }
+
+    // Never forward the private GitHub token to a signed asset host.
+    headers = new Headers({ Accept: "application/octet-stream" });
+    if (range) headers.set("Range", range);
+    response = await fetch(url, { method, headers, redirect: "manual" });
+  }
+  return response;
+}
+
+function assetCacheKey(request, asset, digest) {
+  return new Request(new URL(
+    "/__lunar_asset_cache__/" + Number(asset.id) + "/" + digest,
+    request.url
+  ));
+}
+
+function safeDownloadName(name) {
+  return String(name || "download")
+    .replace(/[^A-Za-z0-9._ -]/g, "_")
+    .replace(/["\r\n]/g, "_");
+}
+
+async function streamReleaseAsset(request, env, asset, digest, context, isImage = false) {
+  const range = request.headers.get("Range");
+  if (range && !validRangeHeader(range, asset.size)) {
+    return rangeNotSatisfiable(asset.size);
+  }
+
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const cacheKey = assetCacheKey(request, asset, digest);
+  if (cache && request.method === "GET" && !range) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  }
+
+  const upstream = await fetchGitHubAsset(env, asset, request);
+  if (![200, 206, 416].includes(upstream.status)) {
+    return new Response("Asset GitHub non disponibile.", {
+      status: upstream.status === 404 ? 404 : 502
+    });
+  }
+
+  const contentType = String(
+    upstream.headers.get("Content-Type") || asset.content_type || ""
+  ).split(";")[0].trim().toLowerCase();
+
+  if (isImage && (
+    !contentType.startsWith("image/")
+    || !Number.isSafeInteger(Number(asset.size))
+    || Number(asset.size) < 1
+    || Number(asset.size) > 10 * 1024 * 1024
+  )) {
+    await upstream.body?.cancel();
+    return new Response("L'asset non è un'immagine valida o supera 10 MB.", { status: 415 });
+  }
+
+  const cacheableFullBody = request.method === "GET"
+    && !range
+    && upstream.status === 200;
+  const headers = new Headers({
+    "Content-Type": isImage ? contentType : "application/octet-stream",
+    "X-Content-Type-Options": "nosniff",
+    "Accept-Ranges": "bytes",
+    "Cache-Control": cacheableFullBody ? "public, max-age=3600, s-maxage=86400, immutable" : "private, no-store"
+  });
+
+  for (const name of ["Content-Length", "Content-Range", "ETag", "Last-Modified"]) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+
+  if (!isImage) {
+    headers.set("Content-Disposition", "attachment; filename=\"" + safeDownloadName(asset.name) + "\"");
+  }
+
+  // Keep the upstream ReadableStream as the response body; never buffer the asset.
+  const result = new Response(request.method === "HEAD" ? null : upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers
+  });
+
+  // Cache only complete 200 GET responses. Never cache partial or unsatisfiable ranges.
+  if (cache && context && cacheableFullBody) {
+    context.waitUntil(cache.put(cacheKey, result.clone()).catch(() => {}));
+  }
+  return result;
+}
+
+export async function lunarMetadata(request, env) {
+  try {
+    const release = await githubJson(env, "releases/latest");
+    const origin = new URL(request.url).origin;
+
+    const makePackage = async (asset, platform) => {
+      if (!asset) return null;
+      const sha256 = releaseDigest(asset);
+      if (!sha256) return null;
+      return {
+        name: asset.name,
+        size: Number(asset.size),
+        sha256,
+        version: release.tag_name,
+        url: origin + "/download/lunar/" + platform + "?sha256=" + sha256
+      };
+    };
+
+    const windows = await makePackage(findAsset(release, "Lunar-Setup.exe"), "windows");
+    const rpmAsset = (release.assets || []).find(asset =>
+      /\.rpm$/i.test(asset.name || "") && /x86_64\.rpm$/i.test(asset.name || "")
+    );
+    const rpm = await makePackage(rpmAsset, "rpm");
+
+    return Response.json({
+      version: release.tag_name,
+      publishedAt: release.published_at,
+      windows,
+      rpm
+    }, {
+      headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" }
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: error.status || 502 });
+  }
+}
+
+export async function releaseDownload(request, env, context) {
+  const url = new URL(request.url);
+  if (!["GET", "HEAD"].includes(request.method)) {
+    return new Response("Metodo non consentito.", { status: 405 });
+  }
+
+  const lunarMatch = url.pathname.match(/^\/download\/lunar\/(windows|rpm)$/);
+  const appMatch = url.pathname.match(/^\/download\/apps\/([a-z0-9-]+)\/(windows|rpm)$/);
+  const releaseMatch = url.pathname.match(/^\/download\/release\/([A-Za-z0-9][A-Za-z0-9._-]{0,89})\/([^/]+)$/);
+  const mediaMatch = url.pathname.match(/^\/media\/([A-Za-z0-9][A-Za-z0-9._-]{0,89})\/([^/]+)$/);
+  const acceptsSha = Boolean(lunarMatch || appMatch);
+
+  if (!queryParametersAllowed(url, acceptsSha)) {
+    return new Response("Parametri URL non consentiti.", { status: 400 });
+  }
+
+  if (lunarMatch) {
+    const release = await githubJson(env, "releases/latest");
+    const asset = lunarMatch[1] === "windows"
+      ? findAsset(release, "Lunar-Setup.exe")
+      : (release.assets || []).find(item =>
+        /\.rpm$/i.test(item.name || "") && /x86_64\.rpm$/i.test(item.name || "")
+      );
+
+    if (!asset) return new Response("Pacchetto non disponibile nell'ultima release stabile.", { status: 404 });
+
+    const digest = releaseDigest(asset);
+    if (!digest) return new Response("Digest SHA-256 GitHub non disponibile.", { status: 503 });
+    if (url.searchParams.has("sha256") && url.searchParams.get("sha256") !== digest) {
+      return new Response("Checksum aggiornato: ricarica la pagina.", { status: 409 });
+    }
+    return streamReleaseAsset(request, env, asset, digest, context);
+  }
+
+  if (appMatch) {
+    const [, id, platform] = appMatch;
+    const row = await env.DB.prepare(
+      "SELECT manifest_json FROM lunar_apps_v2 WHERE id = ? AND status = 'published'"
+    ).bind(id).first();
+    if (!row) return new Response("Applicazione non trovata o non pubblicata.", { status: 404 });
+
+    let manifest;
+    try {
+      manifest = JSON.parse(row.manifest_json);
+    } catch {
+      return new Response("Manifest catalogo non valido.", { status: 500 });
+    }
+
+    const packageInfo = platform === "windows"
+      ? manifest.packages?.windows
+      : manifest.packages?.rpm;
+    const available = platform === "windows"
+      ? manifest.compatibility?.windows?.available === true
+      : manifest.compatibility?.fedora?.available === true
+        || manifest.compatibility?.nobara?.available === true;
+
+    const tag = String(packageInfo?.releaseTag || "");
+    const fileName = String(packageInfo?.fileName || "");
+    const expectedDigest = String(packageInfo?.sha256 || "").toLowerCase();
+
+    if (!available || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
+      || !validAssetName(fileName, platform === "windows" ? /\.exe$/i : /\.rpm$/i)
+      || !/^[a-f0-9]{64}$/.test(expectedDigest)) {
+      return new Response("Pacchetto non disponibile per la piattaforma selezionata.", { status: 404 });
+    }
+
+    if (url.searchParams.get("sha256") !== expectedDigest) {
+      return new Response("Riferimento pacchetto scaduto. Aggiorna il catalogo.", { status: 409 });
+    }
+
+    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag));
+    const asset = findAsset(release, fileName);
+    const digest = asset ? releaseDigest(asset) : "";
+    if (!asset || !digest || digest !== expectedDigest
+      || Number(asset.size) !== Number(packageInfo.size)
+      || (packageInfo.assetId && Number(asset.id) !== Number(packageInfo.assetId))) {
+      return new Response("L'asset GitHub non corrisponde a versione, dimensione o checksum del catalogo.", { status: 409 });
+    }
+    return streamReleaseAsset(request, env, asset, digest, context);
+  }
+
+  if (releaseMatch) {
+    let tag;
+    let fileName;
+    try {
+      tag = decodeURIComponent(releaseMatch[1]);
+      fileName = decodeURIComponent(releaseMatch[2]);
+    } catch {
+      return new Response("Percorso release non valido.", { status: 400 });
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag) || !validAssetName(fileName)) {
+      return new Response("Asset release non consentito.", { status: 400 });
+    }
+
+    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag));
+    const asset = findAsset(release, fileName);
+    const digest = asset ? releaseDigest(asset) : "";
+    if (!asset || !digest) return new Response("Asset o digest GitHub non disponibile.", { status: 404 });
+    return streamReleaseAsset(request, env, asset, digest, context);
+  }
+
+  if (mediaMatch) {
+    let tag;
+    let fileName;
+    try {
+      tag = decodeURIComponent(mediaMatch[1]);
+      fileName = decodeURIComponent(mediaMatch[2]);
+    } catch {
+      return new Response("Percorso immagine non valido.", { status: 400 });
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
+      || !validAssetName(fileName, /\.(png|jpe?g|webp|gif)$/i)) {
+      return new Response("Nome immagine non consentito.", { status: 400 });
+    }
+
+    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag));
+    const asset = findAsset(release, fileName);
+    const digest = asset ? releaseDigest(asset) : "";
+    if (!asset || !digest
+      || !Number.isSafeInteger(Number(asset.size))
+      || Number(asset.size) < 1 || Number(asset.size) > 10 * 1024 * 1024
+      || !String(asset.content_type || "").toLowerCase().startsWith("image/")) {
+      return new Response("Asset immagine non valido, non verificato o troppo grande.", { status: 415 });
+    }
+    return streamReleaseAsset(request, env, asset, digest, context, true);
+  }
+
+  return new Response("Download non trovato.", { status: 404 });
 }

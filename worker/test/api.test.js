@@ -434,3 +434,126 @@ test("admin image upload creates the dedicated Lunar media release when it does 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("admin upload rejects an EXE whose first bytes are not MZ", async () => {
+  const env = createEnv();
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("GitHub must not be contacted for an invalid EXE"); };
+  try {
+    const form = new FormData();
+    form.set("tag", "v2.0.0");
+    form.set("file", new Blob([new Uint8Array([0x00, 0x01, 0x02, 0x03])]), "invalid.exe");
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+      body: form
+    }), env);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /MZ/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("admin upload rejects an RPM whose first bytes are not ED AB EE DB", async () => {
+  const env = createEnv();
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("GitHub must not be contacted for an invalid RPM"); };
+  try {
+    const form = new FormData();
+    form.set("tag", "v2.0.0");
+    form.set("file", new Blob([new Uint8Array([0x7f, 0x45, 0x4c, 0x46])]), "invalid.rpm");
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+      body: form
+    }), env);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /RPM|ED AB EE DB/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("published catalog rejects Fedora/Nobara availability without an RPM even when Windows is packaged", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const manifest = {
+    id: "linux-without-rpm",
+    name: "Linux Without RPM",
+    version: "1.0.0",
+    category: "Utility",
+    description: "Test manifest",
+    status: "published",
+    compatibility: {
+      windows: { available: true },
+      fedora: { available: true },
+      nobara: { available: true }
+    },
+    packages: {
+      windows: {
+        url: "https://downloads.example.test/windows.exe",
+        fileName: "windows.exe",
+        size: "1024",
+        sha256: "a".repeat(64)
+      },
+      rpm: {}
+    }
+  };
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: {
+      "Origin": "https://lunar.example",
+      "Cookie": cookie,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(manifest)
+  }), env);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /Fedora\\/Nobara.*RPM/i);
+  assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")), false);
+});
+
+test("published catalog rejects Windows availability without an EXE even when an RPM is packaged", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const manifest = {
+    id: "windows-without-exe",
+    name: "Windows Without EXE",
+    version: "1.0.0",
+    category: "Utility",
+    description: "Test manifest",
+    status: "published",
+    compatibility: {
+      windows: { available: true },
+      fedora: { available: true },
+      nobara: { available: false }
+    },
+    packages: {
+      windows: {},
+      rpm: {
+        url: "https://downloads.example.test/package.rpm",
+        fileName: "package.rpm",
+        size: "1024",
+        sha256: "b".repeat(64)
+      }
+    }
+  };
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: {
+      "Origin": "https://lunar.example",
+      "Cookie": cookie,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(manifest)
+  }), env);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /Windows.*EXE/i);
+  assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")), false);
+});
