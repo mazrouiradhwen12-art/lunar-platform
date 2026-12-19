@@ -799,12 +799,15 @@ async function handleApi(request, env) {
     if (!Number.isSafeInteger(assetId) || assetId < 1) {
       return json({ error: "ID asset GitHub non valido: eliminazione bloccata." }, 409);
     }
-    if (row.file_kind === "package") {
+    if (row.file_kind !== "image") {
       let publishedApps;
       try {
         publishedApps = await env.DB.prepare(
           "SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published'"
         ).all();
+        if (!Array.isArray(publishedApps?.results)) {
+          return json({ error: "Elenco applicazioni pubblicate non verificabile. Eliminazione bloccata per sicurezza." }, 503);
+        }
       } catch {
         return json({ error: "Impossibile verificare i pacchetti pubblicati. Eliminazione bloccata per sicurezza." }, 503);
       }

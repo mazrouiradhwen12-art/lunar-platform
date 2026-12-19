@@ -601,7 +601,7 @@ test("admin file dashboard returns D1 registry metadata", async () => {
 test("file deletion is blocked while a package is linked to a published app", async () => {
   const manifest = { packages: { windows: {}, rpm: { assetId: 77 } } };
   const env = createEnv({
-    fileRows: [{ id: "file-1", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 77, app_id: "demo-app" }],
+    fileRows: [{ id: "file-1", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 77, app_id: "demo-app", file_kind: "package" }],
     appRows: [{ id: "demo-app", status: "published", manifest_json: JSON.stringify(manifest) }]
   });
   env.GITHUB_TOKEN = "github-write-token-for-test";
