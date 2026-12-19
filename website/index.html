@@ -128,15 +128,136 @@ wine --version</code></pre><p class="guide-links"><a href="https://packages.fedo
           <div class="admin-tabs"><button class="admin-tab active" data-admin-tab="apps">Applicazioni</button><button class="admin-tab" data-admin-tab="editor">Aggiungi applicazione</button><button class="admin-tab" data-admin-tab="releases">Release GitHub</button></div>
           <section class="admin-panel active" id="adminApps"><div class="admin-panel-head"><div><h2>Catalogo applicazioni</h2><p>Bozze e pubblicazioni, con aggiornamento centralizzato.</p></div><button class="button button-dark" id="newApp">+ Nuova app</button></div><div id="adminAppList" class="admin-app-list"></div></section>
           <section class="admin-panel" id="adminEditor">
-            <form id="appEditor">
+            <form id="appEditor" class="app-editor">
               <input type="hidden" name="id">
-              <div class="editor-section"><h3>01 · Identità</h3><div class="form-grid"><label>Nome *<input name="name" required maxlength="120"></label><label>Versione *<input name="version" required maxlength="50"></label><label>Sviluppatore<input name="developer" maxlength="120"></label><label>Categoria *<input name="category" required maxlength="70"></label><label>Titolo<input name="title" maxlength="160"></label><label>Sottotitolo<input name="subtitle" maxlength="180"></label></div><label>Descrizione breve<textarea name="shortDescription" rows="2" maxlength="500"></textarea></label><label>Descrizione completa *<textarea name="description" rows="4" required maxlength="8000"></textarea></label><div class="form-grid"><label>Funzionalità (una per riga)<textarea name="features" rows="4"></textarea></label><label>Requisiti (uno per riga)<textarea name="requirements" rows="4"></textarea></label></div></div>
-              <div class="editor-section"><h3>02 · Grafica e immagini</h3><div class="form-grid"><label>URL icona HTTPS<input name="icon" type="url"></label><label>URL banner HTTPS<input name="banner" type="url"></label><label>URL copertina HTTPS<input name="cover" type="url"></label></div><label>Screenshot (URL HTTPS, uno per riga)<textarea name="screenshots" rows="3"></textarea></label></div>
-              <div class="editor-section"><h3>03 · Compatibilità</h3><div class="compat-grid"><fieldset><legend>Windows</legend><label class="check-label"><input type="checkbox" name="windowsAvailable"> Disponibile</label><label>Versione minima<input name="windowsMin"></label><label>Architetture<input name="windowsArch" placeholder="x64, arm64"></label><label>Modalità<input name="windowsModes" placeholder="EXE, portable"></label></fieldset><fieldset><legend>Fedora</legend><label class="check-label"><input type="checkbox" name="fedoraAvailable"> Disponibile</label><label>Versione minima<input name="fedoraMin"></label><label>Architetture<input name="fedoraArch" placeholder="x86_64"></label></fieldset><fieldset><legend>Nobara</legend><label class="check-label"><input type="checkbox" name="nobaraAvailable"> Disponibile</label><label>Versione minima<input name="nobaraMin"></label><label>Architetture<input name="nobaraArch" placeholder="x86_64"></label></fieldset></div></div>
-              <div class="editor-section"><h3>04 · Pacchetti e download</h3><div class="form-grid"><fieldset><legend>Windows EXE</legend><label>URL installer<input name="windowsUrl" type="url"></label><label>Nome file<input name="windowsFile"></label><label>Dimensione<input name="windowsSize" placeholder="es. 25 MB"></label><label>SHA-256<input name="windowsSha" maxlength="64"></label><label>Release GitHub<input name="windowsRelease" type="url"></label></fieldset><fieldset><legend>Linux RPM</legend><label>URL pacchetto<input name="rpmUrl" type="url"></label><label>Nome file<input name="rpmFile"></label><label>Dimensione<input name="rpmSize" placeholder="es. 25 MB"></label><label>SHA-256<input name="rpmSha" maxlength="64"></label><label>Release GitHub<input name="rpmRelease" type="url"></label></fieldset></div></div>
-              <div class="editor-section"><h3>05 · Guide di installazione</h3><div class="form-grid"><label>Guida Windows<textarea name="guideWindows" rows="3"></textarea></label><label>Guida Wine<textarea name="guideWine" rows="3"></textarea></label><label>Guida grafica Linux<textarea name="guideLinux" rows="3"></textarea></label><label>Comandi terminale (uno per riga)<textarea name="guideTerminal" rows="3"></textarea></label></div><label>Problemi comuni e soluzioni (uno per riga)<textarea name="troubleshooting" rows="3"></textarea></label></div>
-              <div class="editor-section"><h3>06 · Pubblicazione</h3><div class="form-grid"><label>Stato<select name="status"><option value="draft">Bozza</option><option value="published">Pubblicata</option><option value="unavailable">Non disponibile</option><option value="archived">Archiviata</option></select></label><label>Cronologia versioni (una voce per riga)<textarea name="changelog" rows="3"></textarea></label></div></div>
-              <div class="editor-actions"><button type="button" class="button button-outline" id="cancelEdit">Annulla</button><button type="submit" class="button button-green">Salva applicazione</button></div><p class="form-message" id="editorMessage" role="status"></p>
+              <div class="editor-intro"><div><p class="eyebrow">EDITOR GUIDATO</p><h2 id="editorTitle">Nuova applicazione</h2><p>Apri solo le sezioni che ti servono. I campi contrassegnati con * sono obbligatori.</p></div><span class="editor-mode" id="editorMode">Bozza nuova</span></div>
+
+              <details class="editor-accordion" open>
+                <summary><span class="accordion-number">01</span><span class="accordion-title"><b>Identità e descrizione</b><small>Nome, versione, categoria e testi mostrati nello Store</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="form-grid">
+                    <label>Nome applicazione *<input name="name" required maxlength="120" placeholder="Es. Blender"></label>
+                    <label>Versione *<input name="version" required maxlength="50" placeholder="Es. 4.5.0"></label>
+                    <label>Sviluppatore<input name="developer" maxlength="120" placeholder="Nome del team o autore"></label>
+                    <label>Categoria *<select name="category" required><option value="">Scegli una categoria</option><option>Produttività</option><option>Giochi</option><option>Grafica e design</option><option>Multimedia</option><option>Internet</option><option>Sviluppo</option><option>Sistema</option><option>Sicurezza</option><option>Istruzione</option><option>Utility</option><option>Altro</option></select></label>
+                    <label>Titolo promozionale<input name="title" maxlength="160" placeholder="Titolo mostrato nella scheda"></label>
+                    <label>Sottotitolo<input name="subtitle" maxlength="180" placeholder="Una frase breve"></label>
+                  </div>
+                  <label>Descrizione breve<textarea name="shortDescription" rows="2" maxlength="500" placeholder="Una riga per presentare l'app nello Store"></textarea></label>
+                  <label>Descrizione completa *<textarea name="description" rows="4" required maxlength="8000" placeholder="Spiega cosa fa l'applicazione e a chi è utile…"></textarea></label>
+                  <div class="form-grid">
+                    <label>Funzionalità principali <span class="field-hint">Una per riga</span><textarea name="features" rows="3" placeholder="Modifica immagini&#10;Esporta progetti"></textarea></label>
+                    <label>Requisiti <span class="field-hint">Uno per riga</span><textarea name="requirements" rows="3" placeholder="Connessione internet&#10;Fedora / Nobara"></textarea></label>
+                  </div>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">02</span><span class="accordion-title"><b>Grafica e immagini</b><small>URL HTTPS, caricamento dal PC e anteprime</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="upload-toolbar">
+                    <label>Release GitHub dove salvare le immagini
+                      <select id="imageReleaseTag"><option value="">Carica prima l'elenco release…</option></select>
+                    </label>
+                    <button class="button button-outline" id="refreshImageReleases" type="button">Aggiorna release</button>
+                  </div>
+                  <p class="editor-help">Puoi incollare un URL HTTPS oppure scegliere un file dal computer. I file caricati vengono conservati come asset della Release GitHub selezionata: non restano sul tuo PC e non scompaiono chiudendo il browser. Sono supportati PNG, JPG, WEBP e GIF fino a 10 MB per immagine.</p>
+                  <div class="media-grid">
+                    <div class="media-card">
+                      <div class="media-card-title"><b>Icona</b><small>Quadrata · per la scheda app</small></div>
+                      <label>URL icona HTTPS<input name="icon" type="url" data-media-url="icon" placeholder="https://…"></label>
+                      <label class="file-picker">Oppure carica dal PC<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-image-upload data-image-target="icon"></label>
+                      <div class="media-preview icon-preview"><img id="iconPreview" alt="Anteprima icona" hidden><span>Anteprima icona</span></div>
+                    </div>
+                    <div class="media-card">
+                      <div class="media-card-title"><b>Banner</b><small>Orizzontale · intestazione</small></div>
+                      <label>URL banner HTTPS<input name="banner" type="url" data-media-url="banner" placeholder="https://…"></label>
+                      <label class="file-picker">Oppure carica dal PC<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-image-upload data-image-target="banner"></label>
+                      <div class="media-preview wide-preview"><img id="bannerPreview" alt="Anteprima banner" hidden><span>Anteprima banner</span></div>
+                    </div>
+                    <div class="media-card">
+                      <div class="media-card-title"><b>Copertina</b><small>Immagine principale</small></div>
+                      <label>URL copertina HTTPS<input name="cover" type="url" data-media-url="cover" placeholder="https://…"></label>
+                      <label class="file-picker">Oppure carica dal PC<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-image-upload data-image-target="cover"></label>
+                      <div class="media-preview wide-preview"><img id="coverPreview" alt="Anteprima copertina" hidden><span>Anteprima copertina</span></div>
+                    </div>
+                  </div>
+                  <label>Screenshot (URL HTTPS, uno per riga)<textarea name="screenshots" rows="3" data-media-url="screenshots" placeholder="https://…&#10;https://…"></textarea></label>
+                  <label class="file-picker screenshot-picker">Aggiungi screenshot dal PC (puoi selezionarne più di uno)<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-image-upload data-image-target="screenshots"></label>
+                  <div id="screenshotPreviews" class="screenshot-previews" aria-live="polite"></div>
+                  <p id="imageUploadMessage" class="form-message" role="status" aria-live="polite"></p>
+                  <div class="existing-asset-row"><label>Hai già un'immagine in una Release?<select id="mediaAssetTarget"><option value="icon">Usa come icona</option><option value="banner">Usa come banner</option><option value="cover">Usa come copertina</option><option value="screenshots">Aggiungi agli screenshot</option></select></label><span>Puoi selezionarla anche nella scheda “Release GitHub”.</span></div>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">03</span><span class="accordion-title"><b>Colori e stile</b><small>Scegli una palette pronta e guarda l'anteprima</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <label>Palette dell'applicazione<select name="palette" id="appPalette">
+                    <option value="lunar">Lunar · verde elegante</option>
+                    <option value="ocean">Ocean · blu e azzurro</option>
+                    <option value="forest">Forest · verde bosco</option>
+                    <option value="sunset">Sunset · arancio e corallo</option>
+                    <option value="violet">Violet · viola e lilla</option>
+                    <option value="graphite">Graphite · grigio e antracite</option>
+                    <option value="rose">Rose · rosa e lampone</option>
+                    <option value="amber">Amber · ambra e oro</option>
+                  </select></label>
+                  <p class="editor-help">La palette modifica dettagli grafici della scheda nello Store e della pagina dell'app. Non cambia le immagini originali né modifica il tema generale del sito.</p>
+                  <div class="palette-preview" id="palettePreview" data-palette="lunar">
+                    <div class="palette-preview-top"><span class="palette-dot"></span><span class="palette-dot"></span><span class="palette-dot"></span><small>ANTEPRIMA STILE</small></div>
+                    <div class="palette-preview-body"><div class="palette-preview-icon">L</div><div><b>Nome applicazione</b><small>Categoria · versione</small></div><span class="palette-preview-install">INSTALLA</span></div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">04</span><span class="accordion-title"><b>Compatibilità</b><small>Indica su quali sistemi è disponibile l'app</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="compat-grid">
+                    <fieldset><legend>Windows</legend><label>Disponibilità<select name="windowsAvailable"><option value="false">Non disponibile</option><option value="true">Disponibile</option></select></label><label>Versione minima<input name="windowsMin" placeholder="Es. Windows 10"></label><label>Architetture<input name="windowsArch" placeholder="x64, arm64"></label><label>Modalità d'installazione<input name="windowsModes" placeholder="EXE, portable"></label></fieldset>
+                    <fieldset><legend>Fedora</legend><label>Disponibilità<select name="fedoraAvailable"><option value="false">Non disponibile</option><option value="true">Disponibile</option></select></label><label>Versione minima<input name="fedoraMin" placeholder="Es. Fedora 40"></label><label>Architetture<input name="fedoraArch" placeholder="x86_64"></label></fieldset>
+                    <fieldset><legend>Nobara</legend><label>Disponibilità<select name="nobaraAvailable"><option value="false">Non disponibile</option><option value="true">Disponibile</option></select></label><label>Versione minima<input name="nobaraMin" placeholder="Es. Nobara 40"></label><label>Architetture<input name="nobaraArch" placeholder="x86_64"></label></fieldset>
+                  </div>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">05</span><span class="accordion-title"><b>Pacchetti e download</b><small>Collega gli installer Windows e Linux, con checksum</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="form-grid">
+                    <fieldset><legend>Windows · EXE</legend><label>URL installer HTTPS<input name="windowsUrl" type="url" placeholder="https://…"></label><label>Nome file<input name="windowsFile" placeholder="programma-setup.exe"></label><label>Dimensione<input name="windowsSize" placeholder="Es. 25 MB"></label><label>SHA-256<input name="windowsSha" maxlength="64" placeholder="64 caratteri esadecimali"></label><label>Release GitHub<input name="windowsRelease" type="url" placeholder="https://github.com/…"></label></fieldset>
+                    <fieldset><legend>Linux · RPM</legend><label>URL pacchetto HTTPS<input name="rpmUrl" type="url" placeholder="https://…"></label><label>Nome file<input name="rpmFile" placeholder="programma.rpm"></label><label>Dimensione<input name="rpmSize" placeholder="Es. 25 MB"></label><label>SHA-256<input name="rpmSha" maxlength="64" placeholder="64 caratteri esadecimali"></label><label>Release GitHub<input name="rpmRelease" type="url" placeholder="https://github.com/…"></label></fieldset>
+                  </div>
+                  <p class="editor-help">Per pubblicare l'app serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma contrassegnata come disponibile.</p>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">06</span><span class="accordion-title"><b>Guide e assistenza</b><small>Istruzioni facoltative per installazione e problemi comuni</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="form-grid">
+                    <label>Guida Windows<textarea name="guideWindows" rows="3" placeholder="Passaggi per installare su Windows…"></textarea></label>
+                    <label>Guida Wine<textarea name="guideWine" rows="3" placeholder="Istruzioni per usare il pacchetto Windows con Wine…"></textarea></label>
+                    <label>Guida grafica Linux<textarea name="guideLinux" rows="3" placeholder="Installazione tramite interfaccia grafica…"></textarea></label>
+                    <label>Comandi terminale <span class="field-hint">Uno per riga</span><textarea name="guideTerminal" rows="3" placeholder="sudo dnf install ./programma.rpm"></textarea></label>
+                  </div>
+                  <label>Problemi comuni e soluzioni <span class="field-hint">Una voce per riga, separa problema e soluzione con “ — ”</span><textarea name="troubleshooting" rows="3" placeholder="Errore all'avvio — Aggiorna il sistema"></textarea></label>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">07</span><span class="accordion-title"><b>Pubblicazione</b><small>Stato nel catalogo e cronologia delle versioni</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="form-grid">
+                    <label>Stato nel catalogo<select name="status"><option value="draft">Bozza · visibile solo in admin</option><option value="published">Pubblicata · visibile nello Store</option><option value="unavailable">Non disponibile</option><option value="archived">Archiviata</option></select></label>
+                    <label>Cronologia versioni <span class="field-hint">Una voce per riga</span><textarea name="changelog" rows="3" placeholder="2.0.0 — Prima versione pubblica"></textarea></label>
+                  </div>
+                </div>
+              </details>
+
+              <div class="editor-actions editor-actions-sticky"><button type="button" class="button button-outline" id="cancelEdit">Annulla</button><button type="submit" class="button button-green">Salva applicazione</button></div>
+              <p class="form-message" id="editorMessage" role="status" aria-live="polite"></p>
             </form>
           </section>
           <section class="admin-panel" id="adminReleases">
