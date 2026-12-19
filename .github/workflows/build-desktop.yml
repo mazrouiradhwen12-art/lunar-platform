@@ -130,6 +130,17 @@ jobs:
           import fs from "node:fs";
           import assert from "node:assert/strict";
           const workflow = fs.readFileSync(".github/workflows/build-desktop.yml", "utf8");
+          const installer = fs.readFileSync("installer/Lunar.iss", "utf8");
+          const website = fs.readFileSync("website/app.js", "utf8");
+          const html = fs.readFileSync("website/index.html", "utf8");
+          assert.ok(installer.includes("VersionInfoVersion={#AppVersion}.0"), "Inno Setup file version must follow AppVersion");
+          assert.ok(installer.includes("VersionInfoProductVersion={#AppVersion}.0"), "Inno Setup product version must follow AppVersion");
+          assert.ok(installer.includes("VersionInfoProductTextVersion={#AppVersion}"), "Inno Setup product text version must follow AppVersion");
+          assert.ok(workflow.includes('$setupInfo.FileVersion -ne "$env:LUNAR_VERSION.0"'), "Setup file version must be checked in CI");
+          assert.ok(workflow.includes("$setupInfo.ProductVersion -ne $env:LUNAR_VERSION"), "Setup product version must be checked in CI");
+          assert.ok(website.includes("function safeLunarDownloadUrl(file, platform)"), "Public Lunar download links must be constrained to the Worker");
+          assert.ok(website.includes("safeLunarDownloadUrl(file, platform)"), "Public Lunar links must call the URL validator");
+          assert.ok(html.includes("wine Lunar-Setup.exe"), "Wine guide must include the exact setup launch command");
           assert.ok(workflow.includes('-p:Version="$env:LUNAR_VERSION"'), "Windows .NET app must use the resolved version");
           assert.ok(workflow.includes('/DAppVersion=$env:LUNAR_VERSION'), "Inno Setup must use the resolved version");
           assert.ok(workflow.includes('-p:Version="$LUNAR_VERSION"'), "Linux .NET app must use the resolved version");
@@ -229,6 +240,9 @@ jobs:
           & $iscc "/DAppVersion=$env:LUNAR_VERSION" installer/Lunar.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
           if (!(Test-Path release/Lunar-Setup.exe)) { throw "Lunar-Setup.exe missing" }
+          $setupInfo = (Get-Item release/Lunar-Setup.exe).VersionInfo
+          if ($setupInfo.FileVersion -ne "$env:LUNAR_VERSION.0") { throw "Setup file version mismatch: $($setupInfo.FileVersion)" }
+          if ($setupInfo.ProductVersion -ne $env:LUNAR_VERSION) { throw "Setup product version mismatch: $($setupInfo.ProductVersion)" }
           $hash = (Get-FileHash release/Lunar-Setup.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  Lunar-Setup.exe" | Set-Content -Encoding ascii release/Lunar-Setup.exe.sha256
           $expected = (Get-Content release/Lunar-Setup.exe.sha256 -Raw).Trim()

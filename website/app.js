@@ -65,6 +65,18 @@
       return url.protocol === "https:" ? url.href : "";
     } catch { return ""; }
   }
+  function safeLunarDownloadUrl(file, platform) {
+    try {
+      const sha256 = String(file?.sha256 || "").toLowerCase();
+      if (!/^[a-f0-9]{64}$/.test(sha256)) return "";
+      const url = new URL(file.url);
+      if (url.protocol !== "https:" || url.origin !== location.origin
+        || url.username || url.password || url.hash
+        || url.pathname !== "/download/lunar/" + platform
+        || url.search !== "?sha256=" + sha256) return "";
+      return url.href;
+    } catch { return ""; }
+  }
   function safePackageUrl(pkg, platform) {
     try {
       if (!pkg?.sha256 || !/^[a-f0-9]{64}$/i.test(pkg.sha256)) return "";
@@ -195,8 +207,8 @@
 
     try {
       const data = await api("/downloads/lunar");
-      const configure = (element, file, label) => {
-        const url = safeHttpUrl(file?.url || "");
+      const configure = (element, file, label, platform) => {
+        const url = safeLunarDownloadUrl(file, platform);
         const checksumValid = /^[a-f0-9]{64}$/i.test(file?.sha256 || "");
         if (!element || !url || !checksumValid) return false;
         element.href = url;
@@ -208,8 +220,8 @@
         element.textContent = label + (file.version ? " · " + file.version : "");
         return true;
       };
-      const windowsReady = configure(windows, data.windows, "Scarica Lunar per Windows");
-      const rpmReady = configure(rpm, data.rpm, "Scarica Lunar per Fedora / Nobara");
+      const windowsReady = configure(windows, data.windows, "Scarica Lunar per Windows", "windows");
+      const rpmReady = configure(rpm, data.rpm, "Scarica Lunar per Fedora / Nobara", "rpm");
       const version = data.version ? "Release " + data.version + "." : "Release verificata.";
       if (windowsReady && rpmReady) {
         if (status) status.textContent = version + " Installer Windows e pacchetto RPM disponibili.";
