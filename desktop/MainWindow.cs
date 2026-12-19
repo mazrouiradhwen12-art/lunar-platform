@@ -32,6 +32,7 @@ public sealed class MainWindow : Window
     private readonly string _configDirectory;
     private string _currentPage = "Home";
     private bool _catalogLoading;
+    private DateTimeOffset? _catalogCacheSavedAt;
     private readonly DispatcherTimer _autoUpdateTimer = new() { Interval = TimeSpan.FromHours(6) };
     private bool _automaticUpdateCheckRunning;
     private readonly HashSet<string> _activeInstallations = new(StringComparer.OrdinalIgnoreCase);
@@ -47,6 +48,7 @@ public sealed class MainWindow : Window
         Background = Brush.Parse("#F6F7F8");
         _configDirectory = GetConfigDirectory();
         LoadLocalState();
+        LoadCatalogCache();
 
         var shell = new Grid { ColumnDefinitions = new ColumnDefinitions("218,*") };
         var sidebar = CreateSidebar();
@@ -350,6 +352,7 @@ public sealed class MainWindow : Window
         _pageBody.Children.Add(SettingRow("Runtime", RuntimeInformation.FrameworkDescription));
         _pageBody.Children.Add(SettingRow("Catalogo", WorkerApiConfiguration.DisplayBaseUrl));
         _pageBody.Children.Add(Body("Lunar non esegue monitoraggio CPU/GPU, non mantiene servizi in background e non richiede un account."));
+        _pageBody.Children.Add(AsyncButton("Copia diagnostica", CopyDiagnosticsAsync, "#26313D"));
     }
 
     private Control CreateAppCard(LunarApp app, string? extra = null)
@@ -872,6 +875,34 @@ public sealed class MainWindow : Window
         await dialog.ShowDialog(this);
     }
 
+    private async Task CopyDiagnosticsAsync()
+    {
+        string diagnostic;
+        try
+        {
+            diagnostic = File.Exists(LunarLog.LogPath)
+                ? File.ReadAllText(LunarLog.LogPath)
+                : "Lunar non ha ancora creato un log diagnostico.";
+            const int maximumCharacters = 100_000;
+            if (diagnostic.Length > maximumCharacters)
+                diagnostic = diagnostic[^maximumCharacters..];
+        }
+        catch (Exception ex)
+        {
+            diagnostic = "Impossibile leggere il log diagnostico: " + ex.Message;
+        }
+
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null)
+        {
+            await ShowMessageAsync("Diagnostica", "Gli appunti di sistema non sono disponibili. Il log è salvato in:\n" + LunarLog.LogPath);
+            return;
+        }
+
+        await clipboard.SetTextAsync(diagnostic);
+        await ShowMessageAsync("Diagnostica copiata", "Il log diagnostico è stato copiato negli appunti. Controlla il contenuto prima di condividerlo.");
+    }
+
     private async Task LoadCatalogAsync(bool force = false)
     {
         if (_catalogLoading) return;
@@ -889,11 +920,17 @@ public sealed class MainWindow : Window
         catch (Exception ex)
         {
             LunarLog.Write("Impossibile caricare il catalogo da " + CatalogUrl, ex);
-            LoadCatalogCache();
-            _status.Text = _catalog.Count > 0
-                ? "Impossibile caricare il catalogo · modalità offline (cache locale)"
-                : "Impossibile caricare il catalogo";
-            retryRequested = await ShowCatalogErrorAsync();
+            if (_catalog.Count > 0)
+            {
+                var cachedAt = _catalogCacheSavedAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "data precedente";
+                _status.Text = $"Offline · {_catalog.Count} applicazioni · dati del {cachedAt}";
+                retryRequested = false;
+            }
+            else
+            {
+                _status.Text = "Impossibile caricare il catalogo · nessuna cache locale disponibile";
+                retryRequested = await ShowCatalogErrorAsync();
+            }
         }
         finally
         {
@@ -939,7 +976,15 @@ public sealed class MainWindow : Window
         try
         {
             Directory.CreateDirectory(_configDirectory);
-            File.WriteAllText(Path.Combine(_configDirectory, "catalog-cache.json"), JsonSerializer.Serialize(new CatalogResponse { Apps = _catalog }, JsonOptions));
+            _catalogCacheSavedAt = DateTimeOffset.UtcNow;
+            var snapshot = new CatalogCacheSnapshot
+            {
+                SavedAt = _catalogCacheSavedAt.Value,
+                Apps = _catalog
+            };
+            File.WriteAllText(
+                Path.Combine(_configDirectory, "catalog-cache.json"),
+                JsonSerializer.Serialize(snapshot, JsonOptions));
         }
         catch (Exception ex) { LunarLog.Write("Impossibile salvare la cache del catalogo.", ex); }
     }
@@ -950,11 +995,33 @@ public sealed class MainWindow : Window
         {
             var path = Path.Combine(_configDirectory, "catalog-cache.json");
             if (!File.Exists(path)) return;
-            var data = CatalogParser.Parse(File.ReadAllText(path));
+
+            var contents = File.ReadAllText(path);
+            CatalogCacheSnapshot? snapshot = null;
+            try { snapshot = JsonSerializer.Deserialize<CatalogCacheSnapshot>(contents, JsonOptions); }
+            catch { }
+
+            if (snapshot is not null && snapshot.SavedAt != default && snapshot.Apps is not null)
+            {
+                _catalog.Clear();
+                _catalog.AddRange(snapshot.Apps);
+                _catalogCacheSavedAt = snapshot.SavedAt;
+                return;
+            }
+
+            // Backward compatibility with cache files written by earlier Lunar builds.
+            var legacy = CatalogParser.Parse(contents);
             _catalog.Clear();
-            _catalog.AddRange(data.Apps);
+            _catalog.AddRange(legacy.Apps);
+            _catalogCacheSavedAt = File.GetLastWriteTimeUtc(path);
         }
         catch (Exception ex) { LunarLog.Write("Impossibile leggere la cache locale del catalogo.", ex); }
+    }
+
+    private sealed class CatalogCacheSnapshot
+    {
+        public DateTimeOffset SavedAt { get; set; }
+        public List<LunarApp> Apps { get; set; } = [];
     }
 
     private void LoadLocalState()
