@@ -230,6 +230,15 @@ async function streamReleaseAsset(request, env, asset, digest, context, isImage 
     headers
   });
 
+  // Count one download only for a complete request or a range beginning at byte zero.
+  if (!isImage && request.method === "GET" && env.DB
+    && (!range || /^bytes=0(?:-|$)/i.test(range.trim())) && context?.waitUntil) {
+    const update = env.DB.prepare(
+      "UPDATE lunar_files SET download_count=download_count+1, last_downloaded_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE github_repository=? AND github_asset_id=? AND status='active'"
+    ).bind(repository, Number(asset.id)).run().catch(() => {});
+    context.waitUntil(update);
+  }
+
   // Cache only complete 200 GET responses. Never cache partial or unsatisfiable ranges.
   if (cache && context && cacheableFullBody) {
     context.waitUntil(cache.put(cacheKey, result.clone()).catch(() => {}));
