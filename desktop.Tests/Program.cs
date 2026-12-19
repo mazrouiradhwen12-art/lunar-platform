@@ -67,6 +67,76 @@ foreach (var malformed in new[] { "", "   ", "{ \"apps\": [" })
 
 Console.WriteLine("Tolerant catalog parsing tests passed.");
 
+// Verify byte-range resume and the safe fallback when a proxy ignores Range.
+var resumeBytes = System.Text.Encoding.UTF8.GetBytes("lunar-resume-test-package");
+var resumeHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(resumeBytes)).ToLowerInvariant();
+var resumeDirectory = Path.Combine(Path.GetTempPath(), "lunar-resume-test-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(resumeDirectory);
+try
+{
+    var packageName = "resume-test.exe";
+    var packageUrl = WorkerApiConfiguration.Endpoint("download/apps/resume-test/windows?sha256=" + resumeHash).ToString();
+    var partialPath = Path.Combine(resumeDirectory, packageName + ".download");
+    await File.WriteAllBytesAsync(partialPath, resumeBytes[..7]);
+    await File.WriteAllTextAsync(partialPath + ".sha256", resumeHash);
+
+    var rangeSeen = false;
+    using (var handler = new DelegateHttpHandler((request, _) =>
+    {
+        rangeSeen = request.Headers.Range?.Ranges.SingleOrDefault()?.From == 7;
+        var content = new ByteArrayContent(resumeBytes[7..]);
+        content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(7, resumeBytes.Length - 1, resumeBytes.Length);
+        return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.PartialContent) { Content = content });
+    }))
+    {
+        var installer = new PackageInstaller(handler, resumeDirectory);
+        var downloaded = await installer.DownloadAndVerifyAsync(new PackageInfo
+        {
+            Url = packageUrl, FileName = packageName, Size = resumeBytes.Length, Sha256 = resumeHash
+        }, null);
+        Check(rangeSeen, "Lunar must request the remaining bytes from the saved partial download.");
+        Check((await File.ReadAllBytesAsync(downloaded)).SequenceEqual(resumeBytes), "Resumed download must reconstruct the exact verified package.");
+        Check(!File.Exists(partialPath) && !File.Exists(partialPath + ".sha256"), "Completed resume must clean up temporary files.");
+    }
+
+    await File.WriteAllBytesAsync(partialPath, resumeBytes[..5]);
+    await File.WriteAllTextAsync(partialPath + ".sha256", resumeHash);
+    var fullRequestSeen = false;
+    using (var handler = new DelegateHttpHandler((request, _) =>
+    {
+        fullRequestSeen = request.Headers.Range is not null;
+        return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(resumeBytes)
+        });
+    }))
+    {
+        var installer = new PackageInstaller(handler, resumeDirectory);
+        var downloaded = await installer.DownloadAndVerifyAsync(new PackageInfo
+        {
+            Url = packageUrl, FileName = packageName, Size = resumeBytes.Length, Sha256 = resumeHash
+        }, null);
+        Check(fullRequestSeen, "The resume retry must include a Range header.");
+        Check((await File.ReadAllBytesAsync(downloaded)).SequenceEqual(resumeBytes), "A server that ignores Range must restart safely instead of appending a duplicate body.");
+    }
+}
+finally
+{
+    try { Directory.Delete(resumeDirectory, recursive: true); } catch { }
+}
+
+Console.WriteLine("Resumable package download tests passed.");
+
+sealed class DelegateHttpHandler(
+    Func<HttpRequestMessage, CancellationToken, Task<System.Net.Http.HttpResponseMessage>> send
+) : HttpMessageHandler
+{
+    protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken) => send(request, cancellationToken);
+}
+
+
 var serverErrorRejected = false;
 try
 {
