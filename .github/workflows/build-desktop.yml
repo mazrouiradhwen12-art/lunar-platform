@@ -41,6 +41,12 @@ jobs:
         run: |
           node --check website/app.js
           node --check worker/src/index.js
+      - name: Install .NET 10 SDK for desktop configuration tests
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Test configurable Worker API base and host allowlist
+        run: dotnet run --project desktop.Tests/desktop.Tests.csproj -c Release
       - name: Run Worker API regression tests
         working-directory: worker
         run: npm test
@@ -122,7 +128,14 @@ jobs:
           const installer = fs.readFileSync("desktop/Services/PackageInstaller.cs", "utf8");
           const main = fs.readFileSync("desktop/MainWindow.cs", "utf8");
           assert.ok(updater.includes("/api/downloads/lunar"), "Self-update metadata must come from the Worker");
-          assert.ok(!/api\.github\.com|github\.com\/.*releases/i.test(updater), "The Avalonia client must not call GitHub directly");
+          assert.ok(!/api\.github\.com|github\.com/i.test(updater), "The Avalonia updater must not contain GitHub URLs");
+          const desktopSources = ["desktop/MainWindow.cs", "desktop/Services/PackageInstaller.cs", "desktop/Services/WorkerApiConfiguration.cs"];
+          for (const path of desktopSources) {
+            const source = fs.readFileSync(path, "utf8");
+            assert.ok(!/https?:\/\/[^\s"\x27]*github\.com/i.test(source), "Desktop source must not call GitHub: " + path);
+          }
+          assert.ok(installer.includes("WorkerApiConfiguration.IsConfiguredWorkerUri"), "Package downloads must use the configured Worker host");
+          assert.ok(main.includes("WorkerApiConfiguration.IsMediaUrl"), "Images must be fetched only through the configured Worker media route");
           assert.ok(installer.includes('segments[1] == "lunar"'), "PackageInstaller must accept the fixed Worker Lunar route");
           assert.ok(main.includes("CheckLunarSelfUpdateAsync(showNotification: true)"), "Automatic update checks must include Lunar itself");
           assert.ok(main.includes("DownloadAndVerifyAsync(update.Package, progress)"), "Self-update must use the shared SHA-256 verified downloader");

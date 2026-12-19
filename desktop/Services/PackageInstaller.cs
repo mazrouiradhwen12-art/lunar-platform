@@ -7,7 +7,6 @@ public sealed class PackageInstaller
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5) };
     private const long MaximumPackageBytes = 1_500_000_000;
-    private const string WorkerHost = "quiet-pine-4913.mazroui-radhwen12.workers.dev";
 
     public static bool IsWorkerPackageUrl(string value, string routePlatform, string sha256)
     {
@@ -16,10 +15,7 @@ public sealed class PackageInstaller
             || !sha256.All(Uri.IsHexDigit)
             || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps
-            || !string.Equals(uri.Host, WorkerHost, StringComparison.OrdinalIgnoreCase)
-            || uri.Port != 443
-            || !string.IsNullOrEmpty(uri.UserInfo)
-            || !string.IsNullOrEmpty(uri.Fragment))
+            || !WorkerApiConfiguration.IsConfiguredWorkerUri(uri))
             return false;
 
         var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);

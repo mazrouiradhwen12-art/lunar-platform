@@ -15,7 +15,7 @@ namespace Lunar.Desktop;
 
 public sealed class MainWindow : Window
 {
-    private const string CatalogUrl = "https://quiet-pine-4913.mazroui-radhwen12.workers.dev/api/catalog";
+    private static readonly string CatalogUrl = WorkerApiConfiguration.Endpoint("api/catalog").ToString();
     private static readonly HttpClient CatalogHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = true };
     private readonly PackageInstaller _installer = new();
@@ -319,6 +319,8 @@ public sealed class MainWindow : Window
                 _ = CheckAutomaticUpdatesAsync(refreshCatalog: true);
         };
         _pageBody.Children.Add(SettingRow("Aggiornamenti", "La modalità automatica controlla e notifica; l'installazione richiede la tua conferma.", updates));
+        _pageBody.Children.Add(Heading("Servizio Lunar", 20));
+        _pageBody.Children.Add(Body("Worker API: " + WorkerApiConfiguration.DisplayBaseUrl + " · configurabile tramite la variabile d’ambiente LUNAR_API_BASE."));
         _pageBody.Children.Add(Heading("Dati locali", 20));
         _pageBody.Children.Add(Body("Preferiti, cronologia, piattaforma preferita e versioni registrate vengono memorizzati in " + _configDirectory));
         _pageBody.Children.Add(ActionButton("Apri cartella dati", () =>
@@ -346,7 +348,7 @@ public sealed class MainWindow : Window
         _pageBody.Children.Add(SettingRow("Versione sistema", Environment.OSVersion.VersionString));
         _pageBody.Children.Add(SettingRow("Architettura", RuntimeInformation.OSArchitecture.ToString()));
         _pageBody.Children.Add(SettingRow("Runtime", RuntimeInformation.FrameworkDescription));
-        _pageBody.Children.Add(SettingRow("Catalogo", CatalogUrl));
+        _pageBody.Children.Add(SettingRow("Catalogo", WorkerApiConfiguration.DisplayBaseUrl));
         _pageBody.Children.Add(Body("Lunar non esegue monitoraggio CPU/GPU, non mantiene servizi in background e non richiede un account."));
     }
 
@@ -468,7 +470,7 @@ public sealed class MainWindow : Window
             stack.Children.Add(Heading("Comandi terminale", 14));
             var commands = new TextBox { Text = string.Join(Environment.NewLine, app.Guides.Terminal.Commands), IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70 };
             stack.Children.Add(commands);
-            stack.Children.Add(ActionButton("Apri guida completa sul sito", () => Process.Start(new ProcessStartInfo { FileName = "https://quiet-pine-4913.mazroui-radhwen12.workers.dev/#installazione", UseShellExecute = true }), "#26313D"));
+            stack.Children.Add(ActionButton("Apri guida completa sul sito", () => Process.Start(new ProcessStartInfo { FileName = WorkerApiConfiguration.BaseUri + "#installazione", UseShellExecute = true }), "#26313D"));
         }
         stack.Children.Add(AsyncButton("Installa", () => InstallAppAsync(app), "#167B49"));
         var detail = new Window
@@ -496,7 +498,7 @@ public sealed class MainWindow : Window
 
     private static async Task LoadRemoteImageIntoAsync(Border target, string url)
     {
-        if (!IsHttps(url)) return;
+        if (!WorkerApiConfiguration.IsMediaUrl(url)) return;
         try
         {
             using var response = await CatalogHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
@@ -510,7 +512,7 @@ public sealed class MainWindow : Window
 
     private static async Task<Image?> LoadRemoteImageAsync(string url, double width, double height)
     {
-        if (!IsHttps(url)) return null;
+        if (!WorkerApiConfiguration.IsMediaUrl(url)) return null;
         try
         {
             using var response = await CatalogHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);

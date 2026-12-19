@@ -6,7 +6,7 @@ namespace Lunar.Desktop.Services;
 
 public sealed class LunarSelfUpdater
 {
-    private const string MetadataUrl = "https://quiet-pine-4913.mazroui-radhwen12.workers.dev/api/downloads/lunar";
+    private static readonly Uri MetadataUri = WorkerApiConfiguration.Endpoint("api/downloads/lunar");
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -27,7 +27,7 @@ public sealed class LunarSelfUpdater
         if (platform is not ("windows" or "rpm"))
             return null;
 
-        using var response = await Http.GetAsync(MetadataUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var response = await Http.GetAsync(MetadataUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         var metadata = await JsonSerializer.DeserializeAsync<LunarReleaseMetadata>(stream, JsonOptions, cancellationToken)
