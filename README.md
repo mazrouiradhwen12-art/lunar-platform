@@ -73,7 +73,7 @@ Endpoint di verifica dopo un eventuale deploy:
 5. Imposta lo stato su `Pubblicata` solo quando almeno un pacchetto HTTPS con nome file e SHA-256 è completo.
 6. Il client desktop e lo Store web leggono lo stesso manifest dal catalogo D1.
 
-Il modulo “Aggiungi applicazione” usa sezioni a tendina che si aprono una alla volta, anteprime delle immagini e palette grafiche selezionabili. Per icona, banner, copertina e screenshot puoi incollare URL HTTPS oppure caricare PNG/JPG/WEBP/GIF dal PC (massimo 10 MB ciascuna). L'upload immagini crea un asset nella Release GitHub selezionata; non memorizza file locali nel browser. Il caricamento richiede il secret Worker GITHUB_TOKEN, con permesso Contents: Read and write, e una Release GitHub già esistente. SVG non è accettato. I pacchetti EXE/RPM restano caricabili dal pannello Release GitHub (massimo 75 MB), con SHA-256 calcolato dal Worker. Il browser non riceve mai il token.
+Il modulo “Aggiungi applicazione” usa sezioni a tendina che si aprono una alla volta, anteprime delle immagini e palette grafiche selezionabili. Per icona, banner, copertina e screenshot puoi incollare URL HTTPS oppure caricare PNG/JPG/WEBP/GIF dal PC (massimo 10 MB ciascuna). L'upload immagini crea un asset nella Release GitHub dedicata “lunar-media” (creata automaticamente al primo upload), oppure in una Release esistente scelta dall'amministratore. Non memorizza file locali nel browser. Il caricamento richiede il secret Worker GITHUB_TOKEN, con permesso Contents: Read and write. SVG non è accettato. I pacchetti EXE/RPM restano caricabili dal pannello Release GitHub (massimo 75 MB), con SHA-256 calcolato dal Worker. Il browser non riceve mai il token.
 
 ## Pubblicazione Lunar Desktop
 
