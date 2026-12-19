@@ -689,6 +689,34 @@
       await loadAdminApps(); toast("Applicazione archiviata.");
     } catch (error) { toast(error.message); }
   }
+  $("#releaseUploadForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const message = $("#uploadMessage");
+    const file = form.elements.namedItem("file")?.files?.[0];
+    if (!file) {
+      message.textContent = "Seleziona prima un file EXE o RPM.";
+      return;
+    }
+    if (file.size < 1 || file.size > 75 * 1024 * 1024) {
+      message.textContent = "Il file deve avere dimensione compresa tra 1 byte e 75 MB.";
+      return;
+    }
+    message.textContent = "Caricamento su GitHub in corso…";
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+      const result = await api("/admin/github/upload", { method: "POST", body: new FormData(form) });
+      const asset = result.asset || {};
+      message.textContent = "Caricato: " + asset.name + " · SHA-256 " + (asset.sha256 || "non restituito") + ". Apri l'asset nell'elenco per associarlo a un'app.";
+      form.reset();
+      await loadGithubReleases();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      submit.disabled = false;
+    }
+  });
   $("#loadReleases")?.addEventListener("click", loadGithubReleases);
   async function loadGithubReleases() {
     const root = $("#releaseList");
