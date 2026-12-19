@@ -665,6 +665,11 @@
       const field = form.elements.namedItem(fieldName);
       const img = $("#" + previewId);
       const url = safeHttpUrl(field?.value || "");
+      img.onerror = () => {
+        img.hidden = true;
+        const status = $("#imageUploadMessage");
+        if (status) status.textContent = "Anteprima non disponibile: usa un link HTTPS diretto a un'immagine pubblica.";
+      };
       if (url) { img.src = url; img.hidden = false; }
       else { img.removeAttribute("src"); img.hidden = true; }
     }
@@ -676,6 +681,7 @@
         if (!safe) return;
         const img = document.createElement("img");
         img.src = safe; img.alt = "Anteprima screenshot"; img.loading = "lazy";
+        img.onerror = () => img.remove();
         root.append(img);
       });
     }
@@ -697,7 +703,20 @@
         if (file.size < 1 || file.size > 10 * 1024 * 1024) {
           throw new Error("Ogni immagine deve pesare al massimo 10 MB.");
         }
-        status.textContent = "Caricamento di " + file.name + " su GitHub…";
+        // Anteprima locale immediata, indipendente dal caricamento GitHub.
+        const localUrl = URL.createObjectURL(file);
+        if (target === "screenshots") {
+          const preview = document.createElement("img");
+          preview.src = localUrl;
+          preview.alt = "Anteprima locale: " + file.name;
+          preview.onerror = () => preview.remove();
+          $("#screenshotPreviews")?.append(preview);
+        } else {
+          const previewId = ({ icon: "iconPreview", banner: "bannerPreview", cover: "coverPreview" })[target];
+          const preview = previewId ? $("#" + previewId) : null;
+          if (preview) { preview.src = localUrl; preview.hidden = false; }
+        }
+        status.textContent = "Anteprima pronta · caricamento online di " + file.name + "…";
         const payload = new FormData();
         payload.set("tag", tag);
         payload.set("file", file, file.name);
@@ -712,7 +731,7 @@
           setField(form, target, url);
         }
         refreshMediaPreviews();
-        status.textContent = "Caricata: " + file.name;
+        status.textContent = "Caricata e salvata online: " + file.name;
       }
       toast(files.length === 1 ? "Immagine caricata e collegata." : "Immagini caricate e collegate.");
     } catch (error) {
