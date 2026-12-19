@@ -109,7 +109,7 @@ jobs:
           const desktop = fs.readFileSync("desktop/Services/PackageInstaller.cs", "utf8");
           const main = fs.readFileSync("desktop/MainWindow.cs", "utf8");
           const website = fs.readFileSync("website/app.js", "utf8");
-          assert.match(desktop, /WorkerHost = "quiet-pine-4913\.mazroui-radhwen12\.workers\.dev"/);
+          assert.match(desktop, /WorkerApiConfiguration\.IsConfiguredWorkerUri/);
           assert.match(desktop, /public static bool IsWorkerPackageUrl/);
           assert.match(desktop, /IsWorkerPackageUrl\(finalUri\.ToString\(\), routePlatform, package\.Sha256\)/);
           assert.match(main, /IsWorkerPackageUrl\(package\.Url, "windows", package\.Sha256\)/);
