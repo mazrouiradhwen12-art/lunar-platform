@@ -18,6 +18,7 @@
     }
   ],
   "vars": {
-    "GITHUB_REPOSITORY": "mazrouiradhwen12-art/lunar-platform"
+    "GITHUB_REPOSITORY": "mazrouiradhwen12-art/lunar-platform",
+    "APPS_REPOSITORY": "mazrouiradhwen12-art/lunar-apps"
   }
 }
