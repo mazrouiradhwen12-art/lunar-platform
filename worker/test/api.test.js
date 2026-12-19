@@ -377,3 +377,54 @@ test("admin image upload rejects SVG and non-image file extensions", async () =>
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /SVG non è ammesso/i);
 });
+
+test("admin image upload creates the dedicated Lunar media release when it does not exist", async () => {
+  const env = createEnv();
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    calls.push({ url, init });
+    if (url.endsWith("/releases/tags/lunar-media")) {
+      return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+    }
+    if (url.endsWith("/releases")) {
+      assert.equal(init.method, "POST");
+      const body = JSON.parse(init.body);
+      assert.equal(body.tag_name, "lunar-media");
+      assert.equal(body.prerelease, true);
+      return Response.json({
+        tag_name: "lunar-media",
+        html_url: "https://github.com/example/lunar/releases/tag/lunar-media",
+        upload_url: "https://uploads.github.com/repos/example/lunar/releases/456/assets{?name,label}"
+      });
+    }
+    if (url.startsWith("https://uploads.github.com/")) {
+      return Response.json({
+        name: "logo.png",
+        size: 3,
+        browser_download_url: "https://github.com/example/lunar/releases/download/lunar-media/logo.png",
+        content_type: "image/png"
+      });
+    }
+    throw new Error("Unexpected GitHub URL: " + url);
+  };
+  try {
+    const form = new FormData();
+    form.set("file", new Blob(["png"], { type: "image/png" }), "logo.png");
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+      body: form
+    }), env);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.release.tag, "lunar-media");
+    assert.equal(data.asset.url, "https://github.com/example/lunar/releases/download/lunar-media/logo.png");
+    assert.equal(calls.length, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
