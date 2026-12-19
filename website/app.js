@@ -675,27 +675,24 @@
         const desc = document.createElement("p"); desc.textContent = release.tag + " · " + (release.publishedAt ? new Date(release.publishedAt).toLocaleDateString("it-IT") : "data non disponibile");
         const assets = document.createElement("div"); assets.className = "release-assets";
         (release.assets || []).forEach(asset => {
-          const btn = document.createElement("button"); btn.type = "button"; btn.textContent = asset.name + " · " + formatBytes(asset.size);
+          if (!/\.(png|jpe?g|webp|gif)$/i.test(asset.name)) {
+            const label = document.createElement("span");
+            label.className = "release-asset-label";
+            label.textContent = asset.name + " · " + formatBytes(asset.size) + " · pacchetto";
+            assets.append(label);
+            return;
+          }
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = asset.name + " · " + formatBytes(asset.size);
           btn.addEventListener("click", () => {
-            // Keep the editor contents so Windows and RPM assets can be selected in sequence; images can be attached here too.
             switchAdminTab("editor");
             const form = $("#appEditor");
-            if (/\.(png|jpe?g|webp|gif)$/i.test(asset.name)) {
-              const target = $("#mediaAssetTarget")?.value || "icon";
-              if (target === "screenshots") setField(form, "screenshots", [...lines(form.elements.namedItem("screenshots").value), asset.url].slice(0,12).join("\n"));
-              else setField(form, target, asset.url);
-              refreshMediaPreviews();
-              toast("Immagine collegata: " + target + ".");
-              return;
-            }
-            setField(form, "version", release.tag.replace(/^v/i, ""));
-            setField(form, "changelog", "Release GitHub: " + release.url);
-            if (/\.exe$/i.test(asset.name)) {
-              setField(form, "windowsUrl", asset.url); setField(form, "windowsFile", asset.name); setField(form, "windowsSha", asset.sha256); setField(form, "windowsRelease", release.url); setField(form, "windowsAvailable", true);
-            } else if (/\.rpm$/i.test(asset.name)) {
-              setField(form, "rpmUrl", asset.url); setField(form, "rpmFile", asset.name); setField(form, "rpmSha", asset.sha256); setField(form, "rpmRelease", release.url); setField(form, "fedoraAvailable", true); setField(form, "nobaraAvailable", true);
-            }
-            toast("Release associata al modulo app: completa gli altri campi.");
+            const target = $("#mediaAssetTarget")?.value || "icon";
+            if (target === "screenshots") setField(form, "screenshots", [...lines(form.elements.namedItem("screenshots").value), asset.url].slice(0,12).join("\n"));
+            else setField(form, target, asset.url);
+            refreshMediaPreviews();
+            toast("Immagine collegata: " + target + ".");
           });
           assets.append(btn);
         });
