@@ -7,8 +7,17 @@ namespace Lunar.Desktop;
 internal static class Program
 {
     [STAThread]
-    public static void Main(string[] args) =>
+    public static void Main(string[] args)
+    {
+        if (args.Length == 1 && args[0] == "--version")
+        {
+            var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "unknown";
+            Console.WriteLine($"Lunar {version}");
+            return;
+        }
+
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
 
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<LunarDesktopApplication>()
