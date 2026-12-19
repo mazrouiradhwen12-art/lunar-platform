@@ -232,15 +232,22 @@ async function handleApi(request, env) {
     if (!response.ok) return json({ error: "Release GitHub non disponibile." }, 502);
     const release = await response.json();
     const assets = release.assets || [];
-    const select = asset => asset ? {
-      name: asset.name,
-      url: asset.browser_download_url,
-      size: asset.size,
-      sha256: String(asset.digest || "").replace(/^sha256:/i, ""),
-      version: release.tag_name
-    } : null;
+    const select = asset => {
+      if (!asset) return null;
+      const downloadUrl = String(asset.browser_download_url || "");
+      const digest = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
+      if (!downloadUrl.startsWith("https://") || !/^[a-f0-9]{64}$/.test(digest)) return null;
+      return {
+        name: asset.name,
+        url: downloadUrl,
+        size: asset.size,
+        sha256: digest,
+        version: release.tag_name
+      };
+    };
     const windowsAsset = assets.find(asset => asset.name === "Lunar-Setup.exe");
-    const rpmAsset = assets.find(asset => /\.rpm$/i.test(asset.name));
+    const rpmAssets = assets.filter(asset => /\.rpm$/i.test(asset.name));
+    const rpmAsset = rpmAssets.find(asset => /x86_64\.rpm$/i.test(asset.name)) || rpmAssets[0] || null;
     return json({
       version: release.tag_name,
       publishedAt: release.published_at,
