@@ -64,6 +64,7 @@ jobs:
           assert.match(html, /id="rpmDownload"/);
           assert.match(html, /id="downloadStatus"/);
           assert.match(app, /showReleaseStatus/);
+          assert.match(app, /Keep the editor contents so Windows and RPM assets can be selected in sequence/);
           assert.match(html, /id="releaseUploadForm"/);
           assert.match(app, /\/admin\/github\/upload/);
           assert.match(worker, /\/api\/admin\/github\/upload/);
