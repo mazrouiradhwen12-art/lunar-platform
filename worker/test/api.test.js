@@ -141,3 +141,61 @@ test("creating an existing app ID returns 409 instead of overwriting it", async 
   assert.match((await response.json()).error, /Esiste già un'applicazione/i);
   assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")), false);
 });
+
+
+test("Lunar downloads expose only release assets with valid SHA-256 digests", async () => {
+  const env = createEnv();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    assert.match(String(input), /releases\/tags\/v2\.0\.0$/);
+    return Response.json({
+      tag_name: "v2.0.0",
+      published_at: "2026-12-19T09:00:00Z",
+      assets: [
+        {
+          name: "Lunar-Setup.exe",
+          browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/Lunar-Setup.exe",
+          size: 1000,
+          digest: "sha256:" + "a".repeat(64)
+        },
+        {
+          name: "lunar-2.0.0-1.x86_64.rpm",
+          browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/lunar-2.0.0-1.x86_64.rpm",
+          size: 2000,
+          digest: "sha256:" + "b".repeat(64)
+        },
+        {
+          name: "README.txt",
+          browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/README.txt",
+          size: 100,
+          digest: "sha256:" + "c".repeat(64)
+        }
+      ]
+    });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/downloads/lunar"), env);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.version, "v2.0.0");
+    assert.equal(data.windows.name, "Lunar-Setup.exe");
+    assert.equal(data.windows.sha256, "a".repeat(64));
+    assert.equal(data.rpm.name, "lunar-2.0.0-1.x86_64.rpm");
+    assert.equal(data.rpm.sha256, "b".repeat(64));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Lunar downloads explain when the configured GitHub release is missing", async () => {
+  const env = createEnv();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/downloads/lunar"), env);
+    assert.equal(response.status, 404);
+    assert.match((await response.json()).error, /release di Lunar non è ancora pubblicata/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
