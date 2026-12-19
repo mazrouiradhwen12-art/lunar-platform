@@ -523,8 +523,6 @@ async function handleApi(request, env) {
     uploadUrl.searchParams.set("name", fileName);
 
     const bytes = await file.arrayBuffer();
-    const digestBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const sha256 = Array.from(digestBytes, value => value.toString(16).padStart(2, "0")).join("");
     const uploadResponse = await fetch(uploadUrl.toString(), {
       method: "POST",
       headers: {
@@ -536,17 +534,34 @@ async function handleApi(request, env) {
     if (uploadResponse.status === 422) return json({ error: "La release contiene già un file con questo nome. Rinomina il pacchetto o usa un'altra release." }, 409);
     if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato il pacchetto.", status: uploadResponse.status }, 502);
     const asset = await uploadResponse.json();
+    const assetName = safeText(asset.name || fileName, 180);
+    let sha256 = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(sha256)) {
+      // GitHub may omit the digest from the upload response; use the digest from the release asset record.
+      const refreshedResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers: githubHeaders });
+      if (!refreshedResponse.ok) {
+        return json({ error: "Il pacchetto è stato caricato, ma GitHub non ha restituito il digest SHA-256 della release." }, 502);
+      }
+      const refreshedRelease = await refreshedResponse.json();
+      const verifiedAsset = (refreshedRelease.assets || []).find(candidate =>
+        Number(candidate.id) === Number(asset.id) && candidate.name === assetName
+      );
+      sha256 = String(verifiedAsset?.digest || "").replace(/^sha256:/i, "").toLowerCase();
+    }
+    if (!/^[a-f0-9]{64}$/.test(sha256)) {
+      return json({ error: "Il pacchetto è stato caricato, ma non è disponibile un digest SHA-256 verificabile da GitHub." }, 502);
+    }
     return json({
       ok: true,
       release: { tag: release.tag_name, url: release.html_url },
       asset: {
         id: Number(asset.id),
-        name: asset.name || fileName,
-        fileName: asset.name || fileName,
+        name: assetName,
+        fileName: assetName,
         releaseTag: release.tag_name,
         url: new URL("/download/release/" + encodeURIComponent(release.tag_name) + "/" + encodeURIComponent(asset.name || fileName), new URL(request.url).origin).toString(),
         size: asset.size ?? file.size,
-        sha256: String(asset.digest || "").replace(/^sha256:/i, "") || sha256,
+        sha256,
         contentType: asset.content_type || file.type || "application/octet-stream"
       }
     });

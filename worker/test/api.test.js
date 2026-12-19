@@ -329,6 +329,63 @@ test("admin package upload sends the file to the existing GitHub release and ret
   }
 });
 
+test("admin package upload obtains SHA-256 only from the GitHub release asset digest", async () => {
+  const env = createEnv();
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const release = {
+    tag_name: "v2.0.0",
+    html_url: "https://github.com/example/lunar/releases/tag/v2.0.0",
+    upload_url: "https://uploads.github.com/repos/example/lunar/releases/123/assets{?name,label}"
+  };
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.endsWith("/releases/tags/v2.0.0") && !init.method) {
+      return Response.json({ ...release, assets: [] });
+    }
+    if (url.startsWith("https://uploads.github.com/")) {
+      return Response.json({
+        id: 777,
+        name: "digest-from-release.rpm",
+        size: 12,
+        digest: null,
+        browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/digest-from-release.rpm",
+        content_type: "application/x-rpm"
+      });
+    }
+    if (url.endsWith("/releases/tags/v2.0.0")) {
+      return Response.json({
+        ...release,
+        assets: [{
+          id: 777,
+          name: "digest-from-release.rpm",
+          size: 12,
+          digest: "sha256:" + "c".repeat(64)
+        }]
+      });
+    }
+    throw new Error("Unexpected GitHub URL: " + url);
+  };
+  try {
+    const form = new FormData();
+    form.set("tag", "v2.0.0");
+    form.set("file", new Blob([new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4])]), "digest-from-release.rpm");
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+      body: form
+    }), env);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.asset.sha256, "c".repeat(64));
+    assert.equal(calls.length, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 test("admin package upload rejects files outside EXE and RPM formats", async () => {
   const env = createEnv();
   env.GITHUB_TOKEN = "github-write-token-for-test";
