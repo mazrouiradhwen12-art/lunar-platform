@@ -424,7 +424,12 @@ jobs:
                 exit 1
               fi
             done
-            if grep -Eq '/(Avalonia\.Win32[^/]*|System\.Windows\.[^/]*|Microsoft\.Win32\.(?!Primitives)[^/]*)\.dll
+            windows_only_files="$(grep -E '/(Avalonia[.]Win32[^/]*|System[.]Windows[.][^/]*|Microsoft[.]Win32[.][^/]*)[.]dll$' release/rpm-file-list.txt | grep -v '/Microsoft[.]Win32[.]Primitives[.]dll$' || true)"
+            if test -n "$windows_only_files"; then
+              echo "Windows-only managed assemblies unexpectedly included in RPM:"
+              echo "$windows_only_files"
+              exit 1
+            fi
             test "$rpm_version" = "$LUNAR_VERSION"
             rpm -qp --qf "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}" release/*.rpm
             rpm -qpl release/*.rpm > release/rpm-file-list.txt
