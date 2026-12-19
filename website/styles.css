@@ -25,7 +25,7 @@
 .accordion-content{padding:4px 20px 21px;border-top:1px solid #eff1f2}
 .editor-accordion .field-hint{display:block;color:#8a939b;font-size:10px;font-weight:500;margin:3px 0}
 .editor-accordion label{font-size:11px;font-weight:750;color:#4e5964}
-.editor-accordion input:not([type=file]),.editor-accordion select,.editor-accordion textarea{min-height:41px;border:1px solid #dce1e5;background:#fff;border-radius:6px;padding:10px 11px;color:var(--ink);font:400 12px inherit;width:100%;margin-top:6px}
+.editor-accordion input:not([type=file]),.editor-accordion select,.editor-accordion textarea{min-height:41px;border:1px solid #dce1e5;background:#fff;border-radius:6px;padding:10px 11px;color:var(--ink);font:inherit;font-size:12px;font-weight:400;width:100%;margin-top:6px}
 .editor-accordion textarea{resize:vertical;line-height:1.55}
 .editor-accordion input:focus,.editor-accordion select:focus,.editor-accordion textarea:focus{border-color:#7c9a8b;outline:0;box-shadow:0 0 0 3px #18794c12}
 .editor-help{font-size:11px;color:#76818b;line-height:1.65;margin:10px 0 16px}
