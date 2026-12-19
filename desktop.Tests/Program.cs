@@ -119,6 +119,33 @@ try
         }, null);
         Check(fullRequestSeen, "The resume retry must include a Range header.");
         Check((await File.ReadAllBytesAsync(downloaded)).SequenceEqual(resumeBytes), "A server that ignores Range must restart safely instead of appending a duplicate body.");
+        File.Delete(downloaded);
+    }
+
+    var stalePackageName = "stale-resume.exe";
+    var stalePackageUrl = WorkerApiConfiguration.Endpoint("download/apps/stale-resume/windows?sha256=" + resumeHash).ToString();
+    var stalePartialPath = Path.Combine(resumeDirectory, stalePackageName + ".download");
+    await File.WriteAllBytesAsync(stalePartialPath, resumeBytes[..9]);
+    await File.WriteAllTextAsync(stalePartialPath + ".sha256", resumeHash);
+    var staleRangeSeen = false;
+    using (var handler = new DelegateHttpHandler((request, _) =>
+    {
+        staleRangeSeen = request.Headers.Range?.Ranges.SingleOrDefault()?.From == 9;
+        return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.RequestedRangeNotSatisfiable));
+    }))
+    {
+        var installer = new PackageInstaller(handler, resumeDirectory);
+        var rejected = false;
+        try
+        {
+            _ = await installer.DownloadAndVerifyAsync(new PackageInfo
+            {
+                Url = stalePackageUrl, FileName = stalePackageName, Size = resumeBytes.Length, Sha256 = resumeHash
+            }, null);
+        }
+        catch (IOException) { rejected = true; }
+        Check(staleRangeSeen && rejected, "A stale partial download must detect an HTTP 416 response.");
+        Check(!File.Exists(stalePartialPath) && !File.Exists(stalePartialPath + ".sha256"), "An invalid 416 resume must delete stale partial and checksum files so the next attempt starts cleanly.");
     }
 }
 finally

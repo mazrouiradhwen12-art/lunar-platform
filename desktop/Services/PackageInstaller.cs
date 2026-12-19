@@ -135,6 +135,17 @@ public sealed class PackageInstaller
             request,
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
+
+        // A stale partial file can be longer than the current GitHub asset.
+        // HTTP 416 means the saved Range is no longer valid, so discard it rather
+        // than preserving a partial file that would fail on every future retry.
+        if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && startOffset > 0)
+        {
+            TryDelete(partialPath);
+            TryDelete(sidecarPath);
+            throw new IOException("Il punto di ripresa non è più valido. Il file parziale è stato eliminato: avvia di nuovo il download completo.");
+        }
+
         response.EnsureSuccessStatusCode();
 
         if (response.RequestMessage?.RequestUri is not Uri finalUri
