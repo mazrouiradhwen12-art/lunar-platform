@@ -1,4 +1,6 @@
 import { lunarMetadata, releaseDownload } from "./release-proxy.js";
+const GH_OWNER = "mazrouiradhwen12-art";
+const GH_REPO = "lunar-platform";
 const encoder = new TextEncoder();
 const COOKIE = "lunar_admin";
 const SESSION_SECONDS = 8 * 60 * 60;
@@ -464,8 +466,11 @@ async function handleApi(request, env) {
       ok: true,
       release: { tag: release.tag_name, url: release.html_url },
       asset: {
+        id: Number(asset.id),
         name: asset.name || fileName,
-        url: asset.browser_download_url,
+        fileName: asset.name || fileName,
+        releaseTag: release.tag_name,
+        url: new URL("/download/release/" + encodeURIComponent(release.tag_name) + "/" + encodeURIComponent(asset.name || fileName), new URL(request.url).origin).toString(),
         size: asset.size ?? file.size,
         sha256: String(asset.digest || "").replace(/^sha256:/i, "") || sha256,
         contentType: asset.content_type || file.type || "application/octet-stream"

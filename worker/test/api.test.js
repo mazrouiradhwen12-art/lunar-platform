@@ -48,7 +48,8 @@ function createEnv(options = {}) {
   return {
     DB: new FakeD1(options),
     ADMIN_TOKEN: "lunar-test-admin-token-0123456789",
-    SESSION_SECRET: "lunar-test-session-secret-0123456789"
+    SESSION_SECRET: "lunar-test-session-secret-0123456789",
+    GITHUB_READ_TOKEN: "gh-read-test-token"
   };
 }
 
@@ -147,7 +148,7 @@ test("Lunar downloads expose only release assets with valid SHA-256 digests", as
   const env = createEnv();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
-    assert.match(String(input), /releases\/tags\/v2\.0\.0$/);
+    assert.match(String(input), /releases\/latest$/);
     return Response.json({
       tag_name: "v2.0.0",
       published_at: "2026-12-19T09:00:00Z",
@@ -204,11 +205,14 @@ test("Lunar downloads expose only release assets with valid SHA-256 digests", as
 test("Lunar downloads explain when the configured GitHub release is missing", async () => {
   const env = createEnv();
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+  globalThis.fetch = async (input) => {
+    assert.match(String(input), /releases\/latest$/);
+    return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+  };
   try {
     const response = await worker.fetch(new Request("https://lunar.example/api/downloads/lunar"), env);
     assert.equal(response.status, 404);
-    assert.match((await response.json()).error, /release di Lunar non è ancora pubblicata/i);
+    assert.match((await response.json()).error, /Release GitHub non disponibile/i);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -220,7 +224,7 @@ test("admin package upload requires a server-side GitHub write token", async () 
   const cookie = await login(env);
   const form = new FormData();
   form.set("tag", "v2.0.0");
-  form.set("file", new Blob(["fake package"]), "demo.rpm");
+  form.set("file", new Blob([new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4])]), "demo.rpm");
   const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
     method: "POST",
     headers: { "Origin": "https://lunar.example", "Cookie": cookie },
@@ -274,7 +278,7 @@ test("admin package upload sends the file to the existing GitHub release and ret
     const data = await response.json();
     assert.equal(data.asset.name, "demo.rpm");
     assert.equal(data.asset.sha256, "a".repeat(64));
-    assert.equal(data.asset.url, "https://github.com/example/lunar/releases/download/v2.0.0/demo.rpm");
+    assert.equal(data.asset.url, "https://lunar.example/download/release/v2.0.0/demo.rpm");
     assert.equal(calls.length, 2);
   } finally {
     globalThis.fetch = originalFetch;
@@ -302,7 +306,7 @@ test("admin image upload requires the server-side GitHub token", async () => {
   const cookie = await login(env);
   const form = new FormData();
   form.set("tag", "v2.0.0");
-  form.set("file", new Blob(["png"], { type: "image/png" }), "icon.png");
+  form.set("file", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], { type: "image/png" }), "icon.png");
   const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
     method: "POST",
     headers: { "Origin": "https://lunar.example", "Cookie": cookie },
@@ -345,7 +349,7 @@ test("admin image upload stores a raster asset in an existing GitHub release", a
   try {
     const form = new FormData();
     form.set("tag", "v2.0.0");
-    form.set("file", new Blob(["png"], { type: "image/png" }), "icon.png");
+    form.set("file", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], { type: "image/png" }), "icon.png");
     const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
       method: "POST",
       headers: { "Origin": "https://lunar.example", "Cookie": cookie },
@@ -354,7 +358,7 @@ test("admin image upload stores a raster asset in an existing GitHub release", a
     assert.equal(response.status, 200);
     const data = await response.json();
     assert.equal(data.asset.name, "icon.png");
-    assert.equal(data.asset.url, "https://github.com/example/lunar/releases/download/v2.0.0/icon.png");
+    assert.equal(data.asset.url, "https://lunar.example/media/v2.0.0/icon.png");
     assert.equal(data.asset.contentType, "image/png");
     assert.equal(calls.length, 2);
   } finally {
@@ -413,7 +417,7 @@ test("admin image upload creates the dedicated Lunar media release when it does 
   };
   try {
     const form = new FormData();
-    form.set("file", new Blob(["png"], { type: "image/png" }), "logo.png");
+    form.set("file", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], { type: "image/png" }), "logo.png");
     const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
       method: "POST",
       headers: { "Origin": "https://lunar.example", "Cookie": cookie },
@@ -422,7 +426,7 @@ test("admin image upload creates the dedicated Lunar media release when it does 
     assert.equal(response.status, 200);
     const data = await response.json();
     assert.equal(data.release.tag, "lunar-media");
-    assert.equal(data.asset.url, "https://github.com/example/lunar/releases/download/lunar-media/logo.png");
+    assert.equal(data.asset.url, "https://lunar.example/media/lunar-media/logo.png");
     assert.equal(calls.length, 3);
   } finally {
     globalThis.fetch = originalFetch;

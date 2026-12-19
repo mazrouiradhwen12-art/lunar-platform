@@ -16,13 +16,9 @@ async function ghJson(env,path){
 }
 function findAsset(release,name){return(release.assets||[]).find(a=>a.name===name&&Number(a.id)>0)||null;}
 function digest(a){const d=String(a?.digest||"").replace(/^sha256:/i,"").toLowerCase();return/^[a-f0-9]{64}$/.test(d)?d:"";}
-async function getDigest(env,release,a){
-  const direct=digest(a);if(direct)return direct;
-  const sums=findAsset(release,"SHA256SUMS");if(!sums)return "";
-  const r=await upstream(env,sums,new Request("https://lunar.invalid/"));if(!r.ok)return "";
-  const text=await r.text();if(text.length>256000)return "";
-  const escaped=a.name.replace(/[.*+?^$|[\]\\]/g,"\\$&");
-  return text.match(new RegExp("^([a-f0-9]{64})\\s+\\*?"+escaped+"$","im"))?.[1]||"";
+async function getDigest(env, release, asset) {
+  // Accept only GitHub's published SHA-256 asset digest; never buffer the asset body.
+  return digest(asset);
 }
 async function upstream(env,a,request){
   let url=new URL(API+"/releases/assets/"+Number(a.id)), method=request.method==="HEAD"?"HEAD":"GET";
@@ -40,7 +36,8 @@ async function stream(request,env,a,d,ctx,image=false){
   const range=request.headers.get("Range"),cache=typeof caches!=="undefined"?caches.default:null;
   const key=new Request(new URL("/__lunar_asset_cache__/"+a.id+"/"+d,request.url));
   if(cache&&!range&&request.method==="GET"){const hit=await cache.match(key);if(hit)return hit;}
-  const r=await upstream(env,a,request);if(r.status!==200&&r.status!==206)return new Response("Asset unavailable",{status:r.status===404?404:502});
+  const r=await upstream(env,a,request);
+  if(r.status!==200&&r.status!==206&&r.status!==416)return new Response("Asset unavailable",{status:r.status===404?404:502});
   const type=(r.headers.get("Content-Type")||a.content_type||"").split(";")[0].toLowerCase();
   if(image&&(!type.startsWith("image/")||Number(a.size)>10*1024*1024)){await r.body?.cancel();return new Response("Invalid image",{status:415});}
   const h=new Headers({"Content-Type":image?type:"application/octet-stream","X-Content-Type-Options":"nosniff","Accept-Ranges":"bytes","Cache-Control":range?"private,no-store":"public,max-age=3600,s-maxage=86400,immutable"});
