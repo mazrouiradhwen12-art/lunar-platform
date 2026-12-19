@@ -14,8 +14,10 @@ public static class CatalogParser
 
     public static async Task<CatalogResponse> ParseResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadAsStringAsync(cancellationToken);
+        var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(payload))
             throw new JsonException("Il server ha restituito una risposta vuota.");
         return Parse(payload);
