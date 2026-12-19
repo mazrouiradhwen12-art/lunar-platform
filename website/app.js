@@ -853,7 +853,7 @@
         (release.assets || []).forEach(asset => {
           const btn = document.createElement("button"); btn.type = "button"; btn.textContent = asset.name + " · " + formatBytes(asset.size);
           btn.addEventListener("click", () => {
-            // Keep editor content so platform files and images can be attached without resetting the form.
+            // Keep the editor contents so Windows and RPM assets can be selected in sequence; images can be attached here too.
             switchAdminTab("editor");
             const form = $("#appEditor");
             if (/\.(png|jpe?g|webp|gif)$/i.test(asset.name)) {
