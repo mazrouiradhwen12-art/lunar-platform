@@ -51,6 +51,7 @@ jobs:
           import assert from "node:assert/strict";
           const html = fs.readFileSync("website/index.html", "utf8");
           const app = fs.readFileSync("website/app.js", "utf8");
+          const worker = fs.readFileSync("worker/src/index.js", "utf8");
           assert.match(html, /<a href="#store" data-route="store">Store<\/a>/);
           assert.match(html, /<a href="#store">Store<\/a>/);
           assert.match(html, /data-page="store"/);
@@ -59,7 +60,14 @@ jobs:
             assert.ok(html.includes('data-page="' + route + '"'), "Missing page: " + route);
             assert.ok(app.includes('"' + route + '"'), "Missing route handling: " + route);
           }
-          console.log("Website navigation and routes OK");
+          assert.match(html, /id="windowsDownload"/);
+          assert.match(html, /id="rpmDownload"/);
+          assert.match(html, /id="downloadStatus"/);
+          assert.match(app, /showReleaseStatus/);
+          assert.match(html, /id="releaseUploadForm"/);
+          assert.match(app, /\/admin\/github\/upload/);
+          assert.match(worker, /\/api\/admin\/github\/upload/);
+          console.log("Website navigation, downloads, admin upload and routes OK");
           NODE
       - name: Validate Wrangler JSON
         run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
