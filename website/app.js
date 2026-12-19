@@ -153,22 +153,62 @@
   async function loadLunarDownloads() {
     const windows = $("#windowsDownload");
     const rpm = $("#rpmDownload");
+    const status = $("#downloadStatus");
+    const reset = (element, label) => {
+      if (!element) return;
+      element.removeAttribute("href");
+      element.removeAttribute("target");
+      element.removeAttribute("rel");
+      element.setAttribute("aria-disabled", "true");
+      element.classList.add("button-disabled");
+      element.classList.remove("button-dark");
+      element.textContent = label;
+    };
+    const showReleaseStatus = message => {
+      if (!status) return;
+      status.replaceChildren(document.createTextNode(message + " "));
+      const link = document.createElement("a");
+      link.href = "https://github.com/mazrouiradhwen12-art/lunar-platform/releases";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Apri le release GitHub";
+      status.append(link);
+    };
+
+    reset(windows, "Setup Windows non ancora disponibile");
+    reset(rpm, "RPM non ancora disponibile");
+    if (status) status.textContent = "Verifica dei pacchetti pubblicati…";
+
     try {
       const data = await api("/downloads/lunar");
       const configure = (element, file, label) => {
-        if (!element || !file?.url || !/^[a-f0-9]{64}$/i.test(file.sha256 || "")) return;
-        element.href = safeHttpUrl(file.url) || "#";
+        const url = safeHttpUrl(file?.url || "");
+        const checksumValid = /^[a-f0-9]{64}$/i.test(file?.sha256 || "");
+        if (!element || !url || !checksumValid) return false;
+        element.href = url;
         element.target = "_blank";
         element.rel = "noopener noreferrer";
         element.classList.remove("button-disabled");
         element.classList.add("button-dark");
         element.removeAttribute("aria-disabled");
         element.textContent = label + (file.version ? " · " + file.version : "");
+        return true;
       };
-      configure(windows, data.windows, "Scarica Lunar per Windows");
-      configure(rpm, data.rpm, "Scarica Lunar per Fedora / Nobara");
-    } catch {
-      // Keep the disabled placeholder until the verified release is published.
+      const windowsReady = configure(windows, data.windows, "Scarica Lunar per Windows");
+      const rpmReady = configure(rpm, data.rpm, "Scarica Lunar per Fedora / Nobara");
+      const version = data.version ? "Release " + data.version + "." : "Release verificata.";
+      if (windowsReady && rpmReady) {
+        if (status) status.textContent = version + " Installer Windows e pacchetto RPM disponibili.";
+      } else if (windowsReady) {
+        showReleaseStatus(version + " Installer Windows disponibile; pacchetto RPM assente o senza checksum valido.");
+      } else if (rpmReady) {
+        showReleaseStatus(version + " RPM disponibile; installer Windows assente o senza checksum valido.");
+      } else {
+        showReleaseStatus("La release non contiene ancora gli installer verificabili. I pulsanti restano disattivati per evitare download incompleti.");
+      }
+    } catch (error) {
+      const reason = error?.message || "La verifica della release GitHub non è riuscita.";
+      showReleaseStatus(reason + " I download si attiveranno quando la release v2.0.0 includerà i file e i checksum corretti.");
     }
   }
 
