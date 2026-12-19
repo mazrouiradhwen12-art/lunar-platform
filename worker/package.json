@@ -1,0 +1,16 @@
+{
+  "name": "lunar-platform-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:apply": "wrangler d1 migrations apply lunar-db --remote",
+    "db:apply:local": "wrangler d1 migrations apply lunar-db --local",
+    "db:status": "wrangler d1 info lunar-db",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.158.0"
+  }
+}

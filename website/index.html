@@ -1,115 +1,279 @@
 <!doctype html>
-<html lang="en">
+<html lang="it">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10172b">
-  <meta name="description" content="Download Lunar for Windows. A lightweight desktop app with a self-contained installer.">
-  <title>Lunar — Downloads</title>
-  <style>
-    :root{color-scheme:dark;--bg:#0b1020;--panel:#131c31;--line:#25314b;--muted:#9aa8c2;--text:#f4f6ff;--accent:#7185ff;--accent2:#526df5}
-    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#1d2b54 0%,var(--bg) 58%);font-family:Inter,"Segoe UI",Arial,sans-serif;color:var(--text)}
-    .wrap{width:min(980px,calc(100% - 32px));margin:0 auto;padding:30px 0 64px}
-    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:80px}
-    .brand{display:flex;align-items:center;gap:12px;font-weight:750;letter-spacing:.14em}
-    .moon{width:38px;height:38px;display:grid;place-items:center;border-radius:13px;background:linear-gradient(140deg,#8091ff,#5364db);font-size:23px}
-    .tag{font-size:11px;color:#aab7d2;border:1px solid #35415f;border-radius:999px;padding:8px 12px;letter-spacing:.12em}
-    .hero{text-align:center;max-width:700px;margin:0 auto 54px}
-    .eyebrow{font-size:11px;letter-spacing:.2em;color:#a7b5ff;font-weight:750}
-    h1{font-size:clamp(42px,8vw,70px);letter-spacing:-.055em;line-height:1;margin:18px 0}
-    .sub{font-size:17px;line-height:1.7;color:var(--muted);max-width:610px;margin:0 auto}
-    .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-    .card{background:linear-gradient(150deg,rgba(24,36,62,.94),rgba(17,26,45,.96));border:1px solid var(--line);border-radius:24px;padding:28px;min-height:270px;display:flex;flex-direction:column}
-    .card-head{display:flex;justify-content:space-between;align-items:center}
-    .os-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:14px;background:#202e50;font-size:20px}
-    .status{font-size:10px;letter-spacing:.12em;color:#8ef0c2;border:1px solid #2e6559;border-radius:999px;padding:7px 10px}
-    h2{font-size:23px;margin:22px 0 8px;letter-spacing:-.02em}
-    .desc{color:var(--muted);line-height:1.6;font-size:14px;margin:0 0 22px}
-    .download{margin-top:auto;display:flex;justify-content:center;align-items:center;gap:10px;text-decoration:none;background:linear-gradient(135deg,var(--accent),var(--accent2));color:white;border-radius:13px;padding:15px 18px;font-size:14px;font-weight:750;transition:transform .15s,filter .15s}
-    .download:hover{transform:translateY(-2px);filter:brightness(1.08)}
-    .disabled{background:#26324b;color:#8794ad;cursor:not-allowed}
-    .features{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 0}
-    .feature{border:1px solid var(--line);background:rgba(19,28,49,.55);border-radius:16px;padding:17px}
-    .feature strong{display:block;font-size:13px;margin-bottom:6px}
-    .feature span{font-size:12px;line-height:1.5;color:var(--muted)}
-    footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:46px;color:#8492ac;font-size:12px}
-    footer a{color:#aab7ff;text-decoration:none}
-    .thanks{min-height:72vh;display:grid;place-items:center;text-align:center}
-    .thanks-card{width:min(620px,100%);padding:48px 28px;border:1px solid #344365;border-radius:26px;background:linear-gradient(150deg,rgba(27,41,72,.96),rgba(15,24,43,.98));box-shadow:0 24px 80px #0005}
-    .thanks-icon{width:72px;height:72px;margin:0 auto 24px;display:grid;place-items:center;border-radius:23px;background:#253665;color:#aebaff;font-size:34px}
-    .thanks h1{font-size:clamp(34px,7vw,52px);margin:18px 0 14px}
-    .thanks p{color:var(--muted);line-height:1.75;font-size:15px;margin:0 auto;max-width:470px}
-    .thanks .download{display:inline-flex;margin-top:0;padding:12px 20px}
-    .thanks-actions{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:28px}
-    .uninstall{display:inline-flex;justify-content:center;align-items:center;padding:12px 20px;border:1px solid #754555;border-radius:13px;background:rgba(95,40,58,.18);color:#ffc1cf;text-decoration:none;font-size:13px;font-weight:750;transition:background .15s,transform .15s}
-    .uninstall:hover{background:rgba(125,48,70,.36);transform:translateY(-1px)}
-    .uninstall-note{margin:0 auto!important;font-size:12px!important;line-height:1.55!important;color:#9aa8c2!important;max-width:430px!important}
-    [hidden]{display:none!important}
-    @media(max-width:680px){header{margin-bottom:55px}.cards{grid-template-columns:1fr}.features{grid-template-columns:1fr}.card{min-height:245px}.thanks-card{padding:38px 20px}}
-  </style>
+  <meta name="theme-color" content="#f6f7f8">
+  <meta name="description" content="Lunar è un Software Center per Windows, Fedora e Nobara. Scopri, installa e aggiorna le tue applicazioni da un unico posto.">
+  <title>Lunar — Il tuo software, in un solo posto</title>
+  <link rel="icon" href="/assets/lunar-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css?v=5">
+  <script src="/app.js?v=5" defer></script>
 </head>
 <body>
-  <main class="wrap">
-    <header>
-      <div class="brand"><span class="moon">☾</span><span>LUNAR</span></div>
-      <span class="tag" id="headerTag">OFFICIAL DOWNLOADS</span>
-    </header>
+  <a class="skip-link" href="#main">Salta al contenuto</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#home" aria-label="Lunar, Home">
+        <span class="brand-mark">☾</span><span>LUNAR</span>
+      </a>
+      <nav class="main-nav" aria-label="Navigazione principale">
+        <a href="#home" data-route="home">Home</a>
+        <a href="#presentazione" data-route="presentazione">Presentazione</a>
+        <a href="#download" data-route="download">Download</a>
+        <a href="#installazione" data-route="installazione">Installazione</a>
+        <a href="#supporto" data-route="supporto">Supporto</a>
+      </nav>
+      <a class="button button-dark header-download" href="#download">Scarica Lunar</a>
+      <button class="mobile-menu" id="mobileMenu" aria-label="Apri navigazione" aria-expanded="false">☰</button>
+    </div>
+    <div class="mobile-nav" id="mobileNav" hidden>
+      <a href="#home">Home</a><a href="#presentazione">Presentazione</a><a href="#download">Download</a><a href="#installazione">Installazione</a><a href="#supporto">Supporto</a>
+    </div>
+  </header>
 
-    <section id="downloads">
-      <section class="hero">
-        <div class="eyebrow">LUNAR DESKTOP</div>
-        <h1>One app. Your device.</h1>
-        <p class="sub">A lightweight desktop experience, designed to run locally. Download the installer for your operating system.</p>
+  <main id="main">
+    <section class="page active" id="page-home" data-page="home">
+      <div class="container hero">
+        <div class="hero-copy">
+          <p class="eyebrow">LUNAR SOFTWARE CENTER</p>
+          <h1>Il software giusto.<br><span>Nel posto giusto.</span></h1>
+          <p class="hero-lead">Scopri applicazioni per il tuo computer, controlla la compatibilità e installale con indicazioni chiare. Tutto da un'applicazione desktop leggera.</p>
+          <div class="button-row">
+            <a class="button button-dark" href="#download">Scarica Lunar <span aria-hidden="true">→</span></a>
+            <a class="button button-outline" href="#presentazione">Scopri come funziona</a>
+          </div>
+          <div class="hero-note"><span class="status-dot"></span> Per Windows, Fedora e Nobara</div>
+        </div>
+        <div class="hero-preview" aria-label="Anteprima illustrativa dello Store Lunar">
+          <div class="preview-window">
+            <div class="preview-bar"><div class="window-dots"><i></i><i></i><i></i></div><span>Software Store</span><span class="preview-version">LUNAR</span></div>
+            <div class="preview-body">
+              <aside class="preview-sidebar"><b>☾ LUNAR</b><span class="selected">⌂　Home</span><span>▦　Store</span><span>♡　Preferiti</span><span>⇩　Download</span></aside>
+              <div class="preview-content"><small>IN EVIDENZA</small><h3>Le tue app,<br>in un solo posto.</h3><div class="preview-app"><div class="preview-icon blue">V</div><div><b>VLC media player</b><small>Multimedia · Windows / Linux</small></div><span>Installa</span></div><div class="preview-app"><div class="preview-icon orange">G</div><div><b>GIMP</b><small>Grafica · Windows / Linux</small></div><span>Installa</span></div><div class="preview-app"><div class="preview-icon green">O</div><div><b>Obsidian</b><small>Produttività · Windows / Linux</small></div><span>Installa</span></div></div>
+            </div>
+          </div>
+          <p class="preview-caption">Anteprima grafica del progetto, non schermata di una build pubblicata.</p>
+        </div>
+      </div>
+
+      <section class="section section-white">
+        <div class="container">
+          <div class="section-heading"><div><p class="eyebrow">UN'ESPERIENZA SEMPLICE</p><h2>Tutto quello che serve.<br>Niente di superfluo.</h2></div><p>Lunar punta a rendere chiara la gestione delle applicazioni senza trasformarsi in un programma pesante di manutenzione del PC.</p></div>
+          <div class="feature-grid">
+            <article class="feature-card"><span class="feature-number">01</span><h3>Un catalogo ordinato</h3><p>App, categorie, versioni, requisiti e piattaforme supportate, presentati in modo comprensibile.</p></article>
+            <article class="feature-card"><span class="feature-number">02</span><h3>Installazioni consapevoli</h3><p>Il sistema operativo viene riconosciuto e Lunar mostra soltanto i pacchetti effettivamente pubblicati.</p></article>
+            <article class="feature-card"><span class="feature-number">03</span><h3>Preferenze sul tuo PC</h3><p>Preferiti, cronologia e sistema preferito restano salvati localmente, senza account obbligatori.</p></article>
+          </div>
+        </div>
       </section>
-      <section class="cards" aria-label="Available downloads">
-        <article class="card">
-          <div class="card-head"><span class="os-icon">⊞</span><span class="status">AVAILABLE</span></div>
-          <h2>Windows</h2>
-          <p class="desc">Windows 10 and 11. One installer automatically selects the right 32-bit or 64-bit build. The .NET runtime is included.</p>
-          <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform/releases/latest/download/Lunar-Setup.exe"><span>↓</span> Download for Windows</a>
-        </article>
-        <article class="card">
-          <div class="card-head"><span class="os-icon">◈</span><span class="status" style="color:#f4cd83;border-color:#665333">COMING SOON</span></div>
-          <h2>Fedora / Nobara</h2>
-          <p class="desc">An RPM package is planned. The Linux build will be published here when it is ready.</p>
-          <span class="download disabled" aria-disabled="true">RPM package not available yet</span>
-        </article>
-      </section>
-      <section class="features" aria-label="Installer details">
-        <div class="feature"><strong>Self-contained</strong><span>No separate .NET installation is needed.</span></div>
-        <div class="feature"><strong>Easy to remove</strong><span>Uninstall Lunar from Windows Settings.</span></div>
-        <div class="feature"><strong>Local by design</strong><span>The app opens this website and does not send device data.</span></div>
+      <section class="section">
+        <div class="container split-callout"><div><p class="eyebrow">IL SOFTWARE CENTER</p><h2>Un unico punto di partenza<br>per le tue applicazioni.</h2><p>Il catalogo viene gestito dal sito Lunar e sincronizzato con il client desktop. Quando viene pubblicata una nuova applicazione, non è necessario aggiornare manualmente l'interfaccia del programma.</p><a class="text-link" href="#presentazione">Scopri Lunar <span>→</span></a></div><div class="callout-facts"><div><b>Windows</b><span>Installer EXE</span></div><div><b>Fedora / Nobara</b><span>Pacchetto RPM</span></div><div><b>Wine</b><span>Percorso alternativo guidato</span></div></div></div>
       </section>
     </section>
 
-    <section id="appThanks" class="thanks" hidden>
-      <div class="thanks-card">
-        <div class="thanks-icon">✓</div>
-        <div class="eyebrow">LUNAR DESKTOP</div>
-        <h1>Thank you for installing Lunar.</h1>
-        <p>We're glad you gave Lunar a try. This small project is just getting started, and your support means a lot. Welcome aboard.</p>
-        <div class="thanks-actions">
-          <a class="download" href="https://github.com/mazrouiradhwen12-art/lunar-platform">Explore the project</a>
-          <a class="uninstall" href="lunar://uninstall">Uninstall Lunar from this PC</a>
-          <p class="uninstall-note">Windows will ask for two separate confirmations. Only registered Lunar uninstallers for this Windows account will be started.</p>
+    <section class="page" id="page-presentazione" data-page="presentazione">
+      <div class="container page-hero"><p class="eyebrow">PRESENTAZIONE</p><h1>Un Software Center<br><span>pensato per il desktop.</span></h1><p>Un'applicazione autonoma, con una propria finestra e le funzioni essenziali per scoprire e gestire software.</p></div>
+      <section class="section section-white"><div class="container"><div class="section-heading"><div><p class="eyebrow">COME È ORGANIZZATO</p><h2>Le cose importanti,<br>facili da trovare.</h2></div><p>La navigazione di Lunar separa la scoperta delle applicazioni dalla gestione di quelle già installate.</p></div><div class="feature-grid feature-grid-4"><article class="feature-card"><span class="feature-number">01</span><h3>Home e Store</h3><p>Applicazioni in evidenza, ricerca e categorie.</p></article><article class="feature-card"><span class="feature-number">02</span><h3>La mia libreria</h3><p>Elenco delle applicazioni installate e riconosciute.</p></article><article class="feature-card"><span class="feature-number">03</span><h3>Download e update</h3><p>Avanzamento, cronologia e aggiornamenti disponibili.</p></article><article class="feature-card"><span class="feature-number">04</span><h3>Impostazioni</h3><p>Preferenze locali e informazioni essenziali del sistema.</p></article></div></div></section>
+      <section class="section"><div class="container"><div class="section-heading"><div><p class="eyebrow">PIATTAFORME</p><h2>Ogni sistema, con il suo percorso.</h2></div></div><div class="platform-grid"><article class="platform-card"><div class="platform-symbol">⊞</div><h3>Windows</h3><p>Installer EXE con procedura guidata, aggiornamento e registrazione della disinstallazione.</p></article><article class="platform-card"><div class="platform-symbol">◈</div><h3>Fedora e Nobara</h3><p>Pacchetto RPM nativo, integrazione nel menu applicazioni e gestione tramite il sistema.</p></article><article class="platform-card"><div class="platform-symbol">⌘</div><h3>Windows tramite Wine</h3><p>Una guida alternativa per chi utilizza Linux e desidera provare il setup Windows compatibile.</p></article></div></div></section>
+    </section>
+
+    <section class="page" id="page-download" data-page="download">
+      <div class="container page-hero"><p class="eyebrow">DOWNLOAD</p><h1>Scarica Lunar<br><span>per il tuo sistema.</span></h1><p>Le versioni vengono pubblicate quando superano i controlli di compilazione e distribuzione.</p></div>
+      <section class="section section-white"><div class="container download-grid">
+        <article class="download-card"><div class="download-card-top"><span class="platform-symbol">⊞</span><span class="tag">Windows 10 / 11</span></div><h2>Lunar per Windows</h2><p>Installer EXE guidato per installare o aggiornare Lunar sul tuo PC.</p><a class="button button-disabled" id="windowsDownload" aria-disabled="true">Setup Windows non ancora disponibile</a><small>Si attiva solo quando GitHub pubblica il file originale con checksum SHA-256 verificabile.</small></article>
+        <article class="download-card"><div class="download-card-top"><span class="platform-symbol">◈</span><span class="tag">Fedora / Nobara</span></div><h2>Lunar per Linux</h2><p>Pacchetto RPM nativo con dipendenze, collegamento nel menu e aggiornamento.</p><a class="button button-disabled" id="rpmDownload" aria-disabled="true">RPM non ancora disponibile</a><small>Si attiva solo quando il pacchetto originale e il checksum SHA-256 sono pubblicati.</small></article>
+        <article class="download-card"><div class="download-card-top"><span class="platform-symbol">⌘</span><span class="tag">Alternativa Windows su Linux</span></div><h2>Wine</h2><p>Per avviare il setup Windows su Fedora o Nobara, installa prima Wine dai repository della distribuzione.</p><div class="button-row"><a class="button button-outline" href="https://packages.fedoraproject.org/pkgs/wine/wine/" target="_blank" rel="noopener noreferrer">Wine nei repository Fedora</a><a class="button button-outline" href="https://www.winehq.org/" target="_blank" rel="noopener noreferrer">Sito ufficiale WineHQ</a></div><small>Wine non sostituisce il pacchetto RPM nativo; la compatibilità dipende dall'applicazione.</small></article>
+      </div></section>
+      <section class="section"><div class="container note-panel"><div><p class="eyebrow">PREFERISCI WINE?</p><h2>Puoi consultare la guida alternativa.</h2><p>Wine permette di avviare alcuni programmi Windows su Linux, ma la compatibilità dipende dall'applicazione e non equivale a un pacchetto RPM nativo.</p></div><a class="button button-outline" href="#installazione">Guida Wine <span>→</span></a></div></section>
+    <p class="download-status" id="downloadStatus" role="status" aria-live="polite">Verifica dei pacchetti pubblicati…</p>
+    </section>
+
+    <section class="page" id="page-installazione" data-page="installazione">
+      <div class="container page-hero"><p class="eyebrow">INSTALLAZIONE</p><h1>Una guida chiara,<br><span>passo dopo passo.</span></h1><p>Le istruzioni definitive saranno associate a ogni applicazione, in base al sistema e al pacchetto pubblicato.</p></div>
+      <section class="section section-white"><div class="container guide-grid">
+        <article class="guide-card"><span class="tag">WINDOWS</span><h2>Installazione EXE</h2><ol><li>Scarica il setup dalla pagina Download.</li><li>Apri il file e controlla il nome dell'editore e la versione.</li><li>Scegli la cartella e le scorciatoie.</li><li>Conferma e completa la procedura guidata.</li></ol></article>
+        <article class="guide-card"><span class="tag">FEDORA / NOBARA</span><h2>Installazione RPM</h2><ol><li>Scarica il pacchetto RPM corretto per la tua architettura.</li><li>Aprilo con il gestore software oppure segui il comando specifico indicato nella release.</li><li>Controlla i dettagli del pacchetto e conferma.</li><li>Avvia Lunar dal menu applicazioni.</li></ol></article>
+        <article class="guide-card"><span class="tag">WINE</span><h2>Avvio del setup Windows</h2><ol><li>Installa Wine dalla fonte ufficiale o dai repository della distribuzione.</li><li>Su Fedora/Nobara compatibili, il pacchetto dei repository si chiama <code>wine</code>.</li><li>Scarica l'installer EXE di Lunar.</li><li>Apri il setup con Wine e segui le istruzioni.</li><li>Alcune funzioni specifiche di Windows potrebbero non funzionare.</li></ol><pre><code>sudo dnf install wine
+wine --version</code></pre><p class="guide-links"><a href="https://packages.fedoraproject.org/pkgs/wine/wine/" target="_blank" rel="noopener noreferrer">Pacchetto Fedora</a> · <a href="https://www.winehq.org/" target="_blank" rel="noopener noreferrer">WineHQ ufficiale</a></p></article>
+        <article class="guide-card"><span class="tag">SICUREZZA</span><h2>Prima di installare</h2><ol><li>Verifica sistema operativo e architettura.</li><li>Controlla versione, provenienza e checksum.</li><li>Non eseguire comandi che non riconosci.</li><li>In caso di errore, consulta la guida specifica dell'applicazione.</li></ol></article>
+      </div></section>
+      <section class="section"><div class="container"><p class="eyebrow">GUIDE PER LE SINGOLE APP</p><h2>Le istruzioni non saranno tutte uguali.</h2><p class="body-copy">Dal pannello amministrativo sarà possibile associare una guida Windows, una guida Wine, istruzioni grafiche Linux, comandi terminale e soluzioni ai problemi comuni a ogni applicazione.</p></div></section>
+    </section>
+
+    <section class="page" id="page-supporto" data-page="supporto">
+      <div class="container page-hero"><p class="eyebrow">SUPPORTO</p><h1>Hai trovato un problema?<br><span>Lo sistemiamo.</span></h1><p>Consulta le informazioni del progetto e segnala eventuali problemi con una descrizione chiara e i dettagli della versione utilizzata.</p><div class="button-row"><a class="button button-dark" href="https://github.com/mazrouiradhwen12-art/lunar-platform/issues" target="_blank" rel="noopener">Segnala un problema <span>→</span></a><a class="button button-outline" href="https://github.com/mazrouiradhwen12-art/lunar-platform" target="_blank" rel="noopener">Repository GitHub</a></div></div>
+      <section class="section section-white"><div class="container faq-grid"><article><h3>Lunar richiede un account?</h3><p>No. Preferiti, cronologia e preferenze sono pensati per rimanere sul computer.</p></article><article><h3>Lunar installa qualsiasi programma?</h3><p>No. Mostra soltanto pacchetti pubblicati nel catalogo e compatibili con le informazioni disponibili.</p></article><article><h3>Wine equivale all'RPM?</h3><p>No. Wine è un percorso alternativo per avviare software Windows; RPM è l'installazione nativa per Fedora e Nobara.</p></article><article><h3>Come si controlla un download?</h3><p>Le schede dei pacchetti potranno mostrare dimensione, versione e checksum SHA-256 per verificare l'integrità.</p></article></div></section>
+    </section>
+
+    <section class="page" id="page-system" data-page="system">
+      <div class="container page-hero"><p class="eyebrow">INFORMAZIONI DI SISTEMA</p><h1>Il tuo ambiente.</h1><p>Informazioni essenziali, senza monitoraggio continuo.</p><div class="system-table" id="systemInfo"></div></div>
+    </section>
+
+    <section class="page" id="page-admin" data-page="admin">
+      <div class="container admin-container">
+        <div class="admin-heading"><div><p class="eyebrow">LUNAR CONTROL PANEL</p><h1>Amministrazione</h1><p>Gestisci applicazioni e pubblicazioni del catalogo.</p></div><button class="button button-outline" id="adminLogout" hidden>Esci</button></div>
+        <form id="adminLogin" class="login-card"><h2>Accesso amministratore</h2><p>La sessione viene verificata e gestita dal server.</p><label>Token amministratore<input id="adminToken" type="password" autocomplete="current-password" required></label><button class="button button-dark" type="submit">Accedi</button><p class="form-message" id="loginMessage" role="status"></p></form>
+        <div id="adminDashboard" hidden>
+          <div class="admin-tabs"><button class="admin-tab active" data-admin-tab="apps">Applicazioni</button><button class="admin-tab" data-admin-tab="editor">Aggiungi applicazione</button><button class="admin-tab" data-admin-tab="releases">Release GitHub</button></div>
+          <section class="admin-panel active" id="adminApps"><div class="admin-panel-head"><div><h2>Catalogo applicazioni</h2><p>Bozze e pubblicazioni, con aggiornamento centralizzato.</p></div><button class="button button-dark" id="newApp">+ Nuova app</button></div><div id="adminAppList" class="admin-app-list"></div></section>
+          <section class="admin-panel" id="adminEditor">
+            <form id="appEditor" class="app-editor">
+              <input type="hidden" name="id">
+              <div class="editor-intro"><div><p class="eyebrow">EDITOR GUIDATO</p><h2 id="editorTitle">Nuova applicazione</h2><p>Apri solo le sezioni che ti servono. I campi contrassegnati con * sono obbligatori.</p></div><span class="editor-mode" id="editorMode">Bozza nuova</span></div>
+
+              <details class="editor-accordion" open>
+                <summary><span class="accordion-number">01</span><span class="accordion-title"><b>Identità e descrizione</b><small>Nome, versione, categoria e testi mostrati nello Store</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="form-grid">
+                    <label>Nome applicazione *<input name="name" required maxlength="120" placeholder="Es. Blender"></label>
+                    <label>Versione *<input name="version" required maxlength="50" placeholder="Es. 4.5.0"></label>
+                    <label>Sviluppatore<input name="developer" maxlength="120" placeholder="Nome del team o autore"></label>
+                    <label>Categoria *<select name="category" required><option value="">Scegli una categoria</option><option>Produttività</option><option>Giochi</option><option>Grafica e design</option><option>Multimedia</option><option>Internet</option><option>Sviluppo</option><option>Sistema</option><option>Sicurezza</option><option>Istruzione</option><option>Utility</option><option>Altro</option></select></label>
+                    <label>Titolo promozionale<input name="title" maxlength="160" placeholder="Titolo mostrato nella scheda"></label>
+                    <label>Sottotitolo<input name="subtitle" maxlength="180" placeholder="Una frase breve"></label>
+                  </div>
+                  <label>Descrizione breve<textarea name="shortDescription" rows="2" maxlength="500" placeholder="Una riga per presentare l'app nello Store"></textarea></label>
+                  <label>Descrizione completa *<textarea name="description" rows="4" required maxlength="8000" placeholder="Spiega cosa fa l'applicazione e a chi è utile…"></textarea></label>
+                  <div class="form-grid">
+                    <label>Funzionalità principali <span class="field-hint">Una per riga</span><textarea name="features" rows="3" placeholder="Modifica immagini&#10;Esporta progetti"></textarea></label>
+                    <label>Requisiti <span class="field-hint">Uno per riga</span><textarea name="requirements" rows="3" placeholder="Connessione internet&#10;Fedora / Nobara"></textarea></label>
+                  </div>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">02</span><span class="accordion-title"><b>Grafica e immagini</b><small>URL HTTPS, caricamento dal PC e anteprime</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="upload-toolbar">
+                    <label>Release GitHub dove salvare le immagini
+                      <select id="imageReleaseTag"><option value="lunar-media">Archivio immagini Lunar · automatico</option></select>
+                    </label>
+                    <button class="button button-outline" id="refreshImageReleases" type="button">Aggiorna release</button>
+                  </div>
+                  <p class="editor-help">Puoi incollare un URL HTTPS oppure scegliere un file dal computer. Per impostazione predefinita Lunar crea automaticamente il suo archivio immagini nella prima Release GitHub; puoi anche scegliere una Release esistente. I file caricati restano online e non scompaiono chiudendo il browser. Sono supportati PNG, JPG, WEBP e GIF fino a 10 MB per immagine.</p>
+                  <div class="media-grid">
+                    <div class="media-card">
+                      <div class="media-card-title"><b>Icona</b><small>Quadrata · per la scheda app</small></div>
+                      <label>URL icona HTTPS<input name="icon" type="url" data-media-url="icon" placeholder="https://…"></label>
+                      <label class="file-picker">Oppure carica dal PC<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-image-upload data-image-target="icon"></label>
+                      <div class="media-preview icon-preview"><img id="iconPreview" alt="Anteprima icona" hidden><span>Anteprima icona</span></div>
+                    </div>
+                    <div class="media-card">
+                      <div class="media-card-title"><b>Banner</b><small>Orizzontale · intestazione</small></div>
+                      <label>URL banner HTTPS<input name="banner" type="url" data-media-url="banner" placeholder="https://…"></label>
+                      <label class="file-picker">Oppure carica dal PC<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-image-upload data-image-target="banner"></label>
+                      <div class="media-preview wide-preview"><img id="bannerPreview" alt="Anteprima banner" hidden><span>Anteprima banner</span></div>
+                    </div>
+                    <div class="media-card">
+                      <div class="media-card-title"><b>Copertina</b><small>Immagine principale</small></div>
+                      <label>URL copertina HTTPS<input name="cover" type="url" data-media-url="cover" placeholder="https://…"></label>
+                      <label class="file-picker">Oppure carica dal PC<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-image-upload data-image-target="cover"></label>
+                      <div class="media-preview wide-preview"><img id="coverPreview" alt="Anteprima copertina" hidden><span>Anteprima copertina</span></div>
+                    </div>
+                  </div>
+                  <label>Screenshot (URL HTTPS, uno per riga)<textarea name="screenshots" rows="3" data-media-url="screenshots" placeholder="https://…&#10;https://…"></textarea></label>
+                  <label class="file-picker screenshot-picker">Aggiungi screenshot dal PC (puoi selezionarne più di uno)<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-image-upload data-image-target="screenshots"></label>
+                  <div id="screenshotPreviews" class="screenshot-previews" aria-live="polite"></div>
+                  <p id="imageUploadMessage" class="form-message" role="status" aria-live="polite"></p>
+                  <div class="existing-asset-row"><label>Hai già un'immagine in una Release?<select id="mediaAssetTarget"><option value="icon">Usa come icona</option><option value="banner">Usa come banner</option><option value="cover">Usa come copertina</option><option value="screenshots">Aggiungi agli screenshot</option></select></label><span>Puoi selezionarla anche nella scheda “Release GitHub”.</span></div>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">03</span><span class="accordion-title"><b>Colori e stile</b><small>Scegli una palette pronta e guarda l'anteprima</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <label>Palette dell'applicazione<select name="palette" id="appPalette">
+                    <option value="lunar">Lunar · verde elegante</option>
+                    <option value="ocean">Ocean · blu e azzurro</option>
+                    <option value="forest">Forest · verde bosco</option>
+                    <option value="sunset">Sunset · arancio e corallo</option>
+                    <option value="violet">Violet · viola e lilla</option>
+                    <option value="graphite">Graphite · grigio e antracite</option>
+                    <option value="rose">Rose · rosa e lampone</option>
+                    <option value="amber">Amber · ambra e oro</option>
+                  </select></label>
+                  <p class="editor-help">La palette modifica dettagli grafici della scheda nello Store e della pagina dell'app. Non cambia le immagini originali né modifica il tema generale del sito.</p>
+                  <div class="palette-preview" id="palettePreview" data-palette="lunar">
+                    <div class="palette-preview-top"><span class="palette-dot"></span><span class="palette-dot"></span><span class="palette-dot"></span><small>ANTEPRIMA STILE</small></div>
+                    <div class="palette-preview-body"><div class="palette-preview-icon">L</div><div><b>Nome applicazione</b><small>Categoria · versione</small></div><span class="palette-preview-install">INSTALLA</span></div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">04</span><span class="accordion-title"><b>Compatibilità</b><small>Indica su quali sistemi è disponibile l'app</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="compat-grid">
+                    <fieldset><legend>Windows</legend><label>Disponibilità<select name="windowsAvailable"><option value="false">Non disponibile</option><option value="true">Disponibile</option></select></label><label>Versione minima<input name="windowsMin" placeholder="Es. Windows 10"></label><label>Architetture<input name="windowsArch" placeholder="x64, arm64"></label><label>Modalità d'installazione<input name="windowsModes" placeholder="EXE, portable"></label></fieldset>
+                    <fieldset><legend>Fedora</legend><label>Disponibilità<select name="fedoraAvailable"><option value="false">Non disponibile</option><option value="true">Disponibile</option></select></label><label>Versione minima<input name="fedoraMin" placeholder="Es. Fedora 40"></label><label>Architetture<input name="fedoraArch" placeholder="x86_64"></label></fieldset>
+                    <fieldset><legend>Nobara</legend><label>Disponibilità<select name="nobaraAvailable"><option value="false">Non disponibile</option><option value="true">Disponibile</option></select></label><label>Versione minima<input name="nobaraMin" placeholder="Es. Nobara 40"></label><label>Architetture<input name="nobaraArch" placeholder="x86_64"></label></fieldset>
+                  </div>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">05</span><span class="accordion-title"><b>Pacchetti e download</b><small>Collega gli installer Windows e Linux, con checksum</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="form-grid">
+                    <fieldset><legend>Windows · EXE</legend><label>URL installer HTTPS<input name="windowsUrl" type="url" placeholder="https://…"></label><label>Nome file<input name="windowsFile" placeholder="programma-setup.exe"></label><label>Dimensione<input name="windowsSize" placeholder="Es. 25 MB"></label><label>SHA-256<input name="windowsSha" maxlength="64" placeholder="64 caratteri esadecimali"></label><label>Release GitHub<input name="windowsRelease" type="url" placeholder="https://github.com/…"></label></fieldset>
+                    <fieldset><legend>Linux · RPM</legend><label>URL pacchetto HTTPS<input name="rpmUrl" type="url" placeholder="https://…"></label><label>Nome file<input name="rpmFile" placeholder="programma.rpm"></label><label>Dimensione<input name="rpmSize" placeholder="Es. 25 MB"></label><label>SHA-256<input name="rpmSha" maxlength="64" placeholder="64 caratteri esadecimali"></label><label>Release GitHub<input name="rpmRelease" type="url" placeholder="https://github.com/…"></label></fieldset>
+                  </div>
+                  <p class="editor-help">Per pubblicare l'app serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma contrassegnata come disponibile.</p>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">06</span><span class="accordion-title"><b>Guide e assistenza</b><small>Istruzioni facoltative per installazione e problemi comuni</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="form-grid">
+                    <label>Guida Windows<textarea name="guideWindows" rows="3" placeholder="Passaggi per installare su Windows…"></textarea></label>
+                    <label>Guida Wine<textarea name="guideWine" rows="3" placeholder="Istruzioni per usare il pacchetto Windows con Wine…"></textarea></label>
+                    <label>Guida grafica Linux<textarea name="guideLinux" rows="3" placeholder="Installazione tramite interfaccia grafica…"></textarea></label>
+                    <label>Comandi terminale <span class="field-hint">Uno per riga</span><textarea name="guideTerminal" rows="3" placeholder="sudo dnf install ./programma.rpm"></textarea></label>
+                  </div>
+                  <label>Problemi comuni e soluzioni <span class="field-hint">Una voce per riga, separa problema e soluzione con “ — ”</span><textarea name="troubleshooting" rows="3" placeholder="Errore all'avvio — Aggiorna il sistema"></textarea></label>
+                </div>
+              </details>
+
+              <details class="editor-accordion">
+                <summary><span class="accordion-number">07</span><span class="accordion-title"><b>Pubblicazione</b><small>Stato nel catalogo e cronologia delle versioni</small></span><span class="accordion-chevron">⌄</span></summary>
+                <div class="accordion-content">
+                  <div class="form-grid">
+                    <label>Stato nel catalogo<select name="status"><option value="draft">Bozza · visibile solo in admin</option><option value="published">Pubblicata · visibile nello Store</option><option value="unavailable">Non disponibile</option><option value="archived">Archiviata</option></select></label>
+                    <label>Cronologia versioni <span class="field-hint">Una voce per riga</span><textarea name="changelog" rows="3" placeholder="2.0.0 — Prima versione pubblica"></textarea></label>
+                  </div>
+                </div>
+              </details>
+
+              <div class="editor-actions editor-actions-sticky"><button type="button" class="button button-outline" id="cancelEdit">Annulla</button><button type="submit" class="button button-green">Salva applicazione</button></div>
+              <p class="form-message" id="editorMessage" role="status" aria-live="polite"></p>
+            </form>
+          </section>
+          <section class="admin-panel" id="adminReleases">
+             <div class="admin-panel-head"><div><h2>Release GitHub</h2><p>Carica EXE/RPM nelle release e associa i pacchetti al catalogo Lunar.</p></div><button class="button button-outline" id="loadReleases">Aggiorna elenco</button></div>
+             <form id="releaseUploadForm" class="editor-section">
+               <h3>Carica un pacchetto in una release esistente</h3>
+               <p class="body-copy">Il file viene inviato dal Worker a GitHub. Il token di scrittura non viene mai esposto nel browser. Limite per file: 75 MB.</p>
+               <div class="form-grid">
+                 <label>Tag release GitHub *<input name="tag" required maxlength="90" placeholder="es. v2.0.0"></label>
+                 <label>Pacchetto EXE o RPM *<input name="file" type="file" accept=".exe,.rpm" required></label>
+               </div>
+               <div class="editor-actions"><button class="button button-green" type="submit">Carica su GitHub</button></div>
+               <p class="form-message" id="uploadMessage" role="status" aria-live="polite"></p>
+             </form>
+             <div id="releaseList" class="release-list"></div>
+           </section>
         </div>
       </div>
     </section>
-
-    <footer>
-      <span>© Lunar · Work in progress</span>
-      <a href="https://github.com/mazrouiradhwen12-art/lunar-platform">GitHub project</a>
-    </footer>
   </main>
-  <script>
-    // This is a convenience view, not proof of installation: the query parameter can be copied.
-    const openedFromApp = new URLSearchParams(location.search).get("source") === "lunar-app";
-    if (openedFromApp) {
-      document.getElementById("downloads").hidden = true;
-      document.getElementById("appThanks").hidden = false;
-      document.getElementById("headerTag").textContent = "WELCOME";
-      document.title = "Welcome to Lunar";
-    }
-  </script>
+
+  <footer class="site-footer"><div class="container footer-inner"><a class="brand footer-brand" href="#home"><span class="brand-mark">☾</span><span>LUNAR</span></a><p>Your software. One place.</p><div><a href="#supporto">Supporto</a><a href="https://github.com/mazrouiradhwen12-art/lunar-platform" target="_blank" rel="noopener">GitHub</a></div><small>© Lunar · Progetto indipendente</small></div></footer>
+
+  <div class="modal" id="platformModal" aria-hidden="true"><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="platformTitle"><button class="modal-close" data-close-modal aria-label="Chiudi">×</button><p class="eyebrow">PREFERENZA DI INSTALLAZIONE</p><h2 id="platformTitle">Non è il tuo sistema?</h2><p>Scegli quale piattaforma vuoi usare per questa applicazione.</p><label class="field-label">Sistema operativo<select id="platformChoice"><option value="windows">Windows</option><option value="linux">Fedora / Nobara (RPM)</option></select></label><label class="field-label">Memorizza la scelta<select id="platformScope"><option value="app">Solo per questa applicazione</option><option value="global">Ricorda per sempre</option></select></label><p class="availability-note" id="platformAvailability"></p><div class="modal-actions"><button class="button button-outline" data-close-modal>Annulla</button><button class="button button-dark" id="confirmPlatform">Conferma</button></div></div></div>
+
+  <div class="modal" id="detailModal" aria-hidden="true"><div class="modal-card detail-modal" role="dialog" aria-modal="true" aria-labelledby="detailTitle"><button class="modal-close" data-close-modal aria-label="Chiudi">×</button><div id="appDetail"></div></div></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

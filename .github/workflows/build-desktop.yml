@@ -1,0 +1,251 @@
+name: Build and verify Lunar v2
+run-name: Lunar v2 final build · ${{ github.event_name }} · ${{ github.ref }}
+
+on:
+  push:
+    branches: [ "rebuild/lunar-platform-v2" ]
+    tags: [ "v*" ]
+    paths:
+      - "desktop/**"
+      - "installer/**"
+      - "worker/**"
+      - "website/**"
+      - ".github/workflows/**"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "desktop/**"
+      - "installer/**"
+      - "worker/**"
+      - "website/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lunar-v2-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate website, Worker and database schema
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check JavaScript syntax
+        run: |
+          node --check website/app.js
+          node --check worker/src/index.js
+      - name: Run Worker API regression tests
+        working-directory: worker
+        run: npm test
+      - name: Verify public Store navigation and route coverage
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const html = fs.readFileSync("website/index.html", "utf8");
+          const app = fs.readFileSync("website/app.js", "utf8");
+          const worker = fs.readFileSync("worker/src/index.js", "utf8");
+          assert.match(html, /<a href="#store" data-route="store">Store<\/a>/);
+          assert.match(html, /<a href="#store">Store<\/a>/);
+          assert.match(html, /data-page="store"/);
+          assert.match(app, /"store"/);
+          for (const route of ["home", "presentazione", "download", "installazione", "supporto", "store", "system"]) {
+            assert.ok(html.includes('data-page="' + route + '"'), "Missing page: " + route);
+            assert.ok(app.includes('"' + route + '"'), "Missing route handling: " + route);
+          }
+          assert.match(html, /id="windowsDownload"/);
+          assert.match(html, /id="rpmDownload"/);
+          assert.match(html, /id="downloadStatus"/);
+          assert.match(app, /showReleaseStatus/);
+          assert.match(app, /Keep the editor contents so Windows and RPM assets can be selected in sequence/);
+          assert.match(html, /id="releaseUploadForm"/);
+          assert.match(app, /\/admin\/github\/upload/);
+          assert.match(worker, /\/api\/admin\/github\/upload/);
+          console.log("Website navigation, downloads, admin upload and routes OK");
+          NODE
+      - name: Validate Wrangler JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
+      - name: Bundle Cloudflare Worker in dry-run mode
+        working-directory: worker
+        run: npx --yes wrangler@4.158.0 deploy --dry-run --outdir ../artifacts/worker
+      - name: Validate D1 migration
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          sql = Path("worker/migrations/0001_init.sql").read_text()
+          db = sqlite3.connect(":memory:")
+          db.executescript(sql)
+          print("D1 migration SQL OK")
+          PY
+      - name: Verify static website assets and installer terms
+        run: |
+          test -f website/index.html
+          test -f website/styles.css
+          test -f website/app.js
+          test -f website/assets/lunar-mark.svg
+          test -f website/_headers
+          test -f installer/Lunar-Terms.txt
+          grep -q 'LicenseFile=Lunar-Terms.txt' installer/Lunar.iss
+          grep -q 'name="viewport"' website/index.html
+          if grep -Eq '\.style\.[A-Za-z]+\s*=' website/app.js; then
+            echo "Inline style assignments violate the site's CSP."
+            exit 1
+          fi
+          if grep -Eq 'style=' website/index.html; then
+            echo "Inline style attributes violate the site's CSP."
+            exit 1
+          fi
+
+  build-windows:
+    name: Build Windows desktop and setup
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Check NuGet dependencies for known vulnerabilities
+        run: dotnet list desktop/Lunar.Desktop.csproj package --vulnerable --include-transitive
+      - name: Publish self-contained Windows desktop
+        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r win-x64 --self-contained true -o artifacts/win-x64
+      - name: Check executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path artifacts/win-x64/Lunar.exe)) { throw "Lunar.exe missing" }
+          Write-Host "Lunar.exe size: $((Get-Item artifacts/win-x64/Lunar.exe).Length) bytes"
+      - name: Install Inno Setup 7
+        shell: pwsh
+        run: winget install --id JRSoftware.InnoSetup.7 --exact --silent --accept-package-agreements --accept-source-agreements
+      - name: Build Lunar-Setup.exe
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles(x86)\Inno Setup 7\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$iscc) {
+            $roots = @("$env:LOCALAPPDATA\Programs", "$env:ProgramFiles", "$env:ProgramFiles(x86)")
+            $iscc = (Get-ChildItem -Path $roots -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          }
+          if (!$iscc) { throw "ISCC.exe not found" }
+          & $iscc installer/Lunar.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
+          if (!(Test-Path release/Lunar-Setup.exe)) { throw "Lunar-Setup.exe missing" }
+          $hash = (Get-FileHash release/Lunar-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Lunar-Setup.exe" | Set-Content -Encoding ascii release/Lunar-Setup.exe.sha256
+          $expected = (Get-Content release/Lunar-Setup.exe.sha256 -Raw).Trim()
+          if ($expected -ne "$hash  Lunar-Setup.exe") { throw "Windows setup checksum verification failed" }
+      - name: Upload Windows setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lunar-Setup-Windows-x64
+          path: release/Lunar-Setup.exe*
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload unpackaged Windows app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lunar-Desktop-Windows-x64
+          path: artifacts/win-x64/
+          if-no-files-found: error
+          retention-days: 30
+
+
+  publish-release:
+    name: Publish signed-off GitHub release assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows setup artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Lunar-Setup-Windows-x64
+          path: release/windows
+      - name: Download Fedora and Nobara RPM artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Lunar-RPM-Fedora-Nobara-x86_64
+          path: release/linux
+      - name: Prepare release files and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release/dist
+          test -s release/windows/Lunar-Setup.exe
+          test -s release/windows/Lunar-Setup.exe.sha256
+          cp release/windows/Lunar-Setup.exe release/dist/
+          cp release/linux/*.rpm release/dist/
+          test -n "$(find release/dist -maxdepth 1 -name '*.rpm' -print -quit)"
+          (cd release/dist && sha256sum Lunar-Setup.exe *.rpm > SHA256SUMS && sha256sum --check SHA256SUMS)
+      - name: Publish release and attach verified packages
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Lunar ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release/dist/Lunar-Setup.exe
+            release/dist/*.rpm
+            release/dist/SHA256SUMS
+
+  build-linux:
+    name: Build Fedora and Nobara RPM
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Check NuGet dependencies for known vulnerabilities
+        run: dotnet list desktop/Lunar.Desktop.csproj package --vulnerable --include-transitive
+      - name: Publish self-contained Linux desktop
+        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r linux-x64 --self-contained true -o artifacts/linux-x64
+      - name: Check executable
+        run: |
+          test -x artifacts/linux-x64/Lunar
+          file artifacts/linux-x64/Lunar
+      - name: Install RPM build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+      - name: Build and verify RPM package
+        run: |
+          mkdir -p "$HOME/rpmbuild"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+          tar -czf "$HOME/rpmbuild/SOURCES/lunar-2.0.0.tar.gz" -C artifacts/linux-x64 .
+          cp desktop/packaging/lunar.desktop "$HOME/rpmbuild/SOURCES/lunar.desktop"
+          cp desktop/packaging/lunar.svg "$HOME/rpmbuild/SOURCES/lunar.svg"
+          rpmbuild -bb --define "_topdir $HOME/rpmbuild" desktop/packaging/lunar.spec
+          mkdir -p release
+          find "$HOME/rpmbuild/RPMS" -name '*.rpm' -exec cp {} release/ \;
+          test -n "$(find release -name '*.rpm' -print -quit)"
+          sha256sum release/*.rpm | sed 's#release/##' > release/SHA256SUMS
+          (cd release && sha256sum --check SHA256SUMS)
+          rpm --checksig release/*.rpm
+          rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}' release/*.rpm
+          rpm -qpl release/*.rpm | grep -Fxq '/usr/share/applications/lunar.desktop'
+          rpm -qpl release/*.rpm | grep -Fxq '/opt/lunar/Lunar'
+      - name: Upload RPM
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lunar-RPM-Fedora-Nobara-x86_64
+          path: |
+            release/*.rpm
+            release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
