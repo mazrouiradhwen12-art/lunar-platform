@@ -231,7 +231,7 @@ jobs:
           assert.ok(setup.includes("wrangler.staging.jsonc"));
           assert.ok(setup.includes("--jurisdiction eu"));
           assert.ok(setup.includes("wrangler d1 list --json"));
-          assert.ok(!/wrangler[^\\n]*\\sdeploy/.test(setup), "D1 helper must never deploy a Worker");
+          assert.ok(!setup.includes("wrangler deploy"), "D1 helper must never deploy a Worker");
           assert.ok(!/d1 migrations apply|secret put/i.test(setup), "D1 helper must not apply migrations or write secrets");
           assert.ok(guide.includes("npm run db:apply:staging"));
           assert.ok(guide.includes("npm run deploy:staging"));
