@@ -880,11 +880,7 @@ public sealed class MainWindow : Window
         try
         {
             using var response = await CatalogHttp.GetAsync(CatalogUrl);
-            response.EnsureSuccessStatusCode();
-            var payload = await response.Content.ReadAsStringAsync();
-            if (string.IsNullOrWhiteSpace(payload))
-                throw new JsonException("Il server ha restituito una risposta vuota.");
-            var data = CatalogParser.Parse(payload);
+            var data = await CatalogParser.ParseResponseAsync(response);
             _catalog.Clear();
             _catalog.AddRange(data.Apps);
             SaveCatalogCache();
