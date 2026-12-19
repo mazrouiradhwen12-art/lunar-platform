@@ -9,7 +9,7 @@ Lunar è un Software Center desktop con catalogo centrale e sito amministrativo.
 - `desktop/packaging/`: definizione RPM, launcher menu e icona Linux.
 - `worker/`: API Cloudflare Workers, sessioni amministrative e accesso a D1/GitHub Releases.
 - `website/`: sito pubblico, Store web e pannello amministrativo.
-- `.github/workflows/build-desktop.yml`: controlli web/API/SQL, sei test di regressione Worker, controlli delle route Store e pipeline di build Windows e RPM.
+- `.github/workflows/build-desktop.yml`: controlli web/API/SQL, test di regressione Worker, controlli Store e download, build Windows/RPM e pubblicazione automatica delle release sui tag versione.
 
 La versione Windows 1.2.0 e il tag originale restano intatti su `main`. Lo sviluppo v2 si trova nella branch `rebuild/lunar-platform-v2` e nella pull request draft #1.
 
@@ -53,9 +53,9 @@ Per eseguire i test del Worker da `worker/`: `npm test`.
 2. Entra nella cartella `worker/` e verifica il target: `npx wrangler whoami` e `npx wrangler deployments list`.
 3. La migrazione non distruttiva `0001_init.sql` è già stata applicata al D1 remoto: crea solo `lunar_apps_v2` e `lunar_admin_login_attempts`; non elimina le tabelle preesistenti. Verifica lo stato con `npm run db:status`.
 4. I segreti `ADMIN_TOKEN` e `SESSION_SECRET` sono già configurati sul Worker remoto. Non ristamparli nel terminale, non inserirli nel repository e non rigenerarli senza necessità. Il file di copia locale è conservato nella configurazione protetta dell'utente.
-6. Per repository GitHub pubblici non serve un token per leggere le release. Per caricare file dal pannello admin serve invece un `GITHUB_TOKEN` conservato esclusivamente come secret del Worker, con permesso GitHub Contents: Read and write sul repository. Impostalo con `npx wrangler secret put GITHUB_TOKEN`; non inserirlo mai nel sito o nel client desktop. Senza questo token, l'elenco release resta leggibile ma l'upload viene disattivato con un messaggio chiaro.
-7. Verifica che `GITHUB_REPOSITORY` e `LUNAR_RELEASE_TAG` in `wrangler.jsonc` corrispondano al repository e alla release che intendi distribuire.
-8. Solo dopo i controlli, esegui `npm run deploy`.
+5. Per repository GitHub pubblici non serve un token per leggere le release. Per caricare file dal pannello admin serve invece un `GITHUB_TOKEN` conservato esclusivamente come secret del Worker, con permesso GitHub Contents: Read and write sul repository. Impostalo con `npx wrangler secret put GITHUB_TOKEN`; non inserirlo mai nel sito o nel client desktop. Senza questo token, l'elenco release resta leggibile ma l'upload viene disattivato con un messaggio chiaro.
+6. Verifica che `GITHUB_REPOSITORY` e `LUNAR_RELEASE_TAG` in `wrangler.jsonc` corrispondano al repository e alla release che intendi distribuire.
+7. Solo dopo i controlli, esegui `npm run deploy`.
 
 Non inserire mai `ADMIN_TOKEN`, `SESSION_SECRET` o `GITHUB_TOKEN` nel sito, nel client desktop o nel repository. Le sessioni admin sono cookie HttpOnly/Secure/SameSite, firmati dal Worker e con scadenza limitata.
 
@@ -92,30 +92,33 @@ La pagina Download v2 cerca la release configurata con tag `v2.0.0`. I pulsanti 
 - La dimensione delle build self-contained va misurata e ottimizzata; il primo skeleton Avalonia era circa 46 MB.
 - Installazione, aggiornamento, annullamento, rollback e disinstallazione devono essere provati su macchine Windows e Fedora/Nobara reali prima del rilascio.
 
-## Stato verificato — 18 dicembre 2026
+## Stato verificato — 19 dicembre 2026
 
-La pipeline GitHub Actions sul commit `38f56a2ab64a28b1fafc4104ca41e9b561a5ee79` ha completato con successo la validazione, la build Windows/installer e il pacchetto RPM. Dopo tale run sono state aggiunte altre correzioni al flusso di download, alla validazione degli asset, alla gestione dei download concorrenti e alla barra di avanzamento; la CI per il commit più recente deve terminare prima di considerare i nuovi binari verificati.
+La pipeline completa sul commit `b915e5070f0e8ed89135fe56960da7beb90f72b2` è riuscita: 11 test Worker, validazione sito/Worker/D1, build Windows x64 con Inno Setup e RPM x86_64. Gli artefatti Windows e RPM sono stati scaricati e i checksum forniti dalla CI sono stati verificati localmente.
 
-Controlli completati:
+Il commit corrente `c01278ec4852c2cf3040fcf59ec6da0c14778868` contiene inoltre la correzione che mantiene i campi dell'editor mentre si associano EXE e RPM alla stessa app, più un controllo CI dedicato. La validazione su questo commit è passata; le ricompilazioni finali Windows e RPM sono state avviate.
+
+Controlli completati sulla pipeline riuscita:
 - sintassi JavaScript, configurazione Wrangler e bundling Worker in dry-run;
-- test di regressione Worker per D1 health, errore D1, catalogo, admin senza sessione, protezione cross-origin, blocco delle sovrascritture e discovery dei pacchetti release;
-- verifica dei link desktop/mobile e delle route Store;
+- 11 test di regressione Worker: D1 health, errore D1, catalogo, admin senza sessione, protezione cross-origin, blocco delle sovrascritture, discovery release e upload EXE/RPM;
+- verifica della navigazione web/mobile, pagine Store e stati download;
 - applicazione della migrazione D1 a un database SQLite temporaneo;
 - build self-contained Windows x64, creazione di `Lunar-Setup.exe` e checksum;
 - build self-contained Linux x86_64, creazione RPM, checksum, controllo `rpm --checksig` e file inclusi.
 
-Gli artefatti di questa build sono disponibili nella run GitHub Actions:
-- [Build push 5354ff4](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50355735942)
-- [Build pull request 5354ff4](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50355751633)
+Gli artefatti della build completa riuscita sono disponibili nella run GitHub Actions:
+- [Build push b915e50](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50471241829)
+- [Build pull request b915e50](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50471244908)
 
-Il successo CI dimostra che sorgenti e pacchetti vengono compilati e verificati nei runner GitHub. Non equivale a test d'installazione su un PC Windows o Fedora/Nobara reale.
+Questi test dimostrano che sorgenti e pacchetti vengono compilati e verificati nei runner GitHub. Non equivalgono a test di installazione su un PC Windows o Fedora/Nobara reale.
 
 ### Operazioni ancora necessarie prima della pubblicazione stabile
 
-1. Provare installazione, avvio, aggiornamento e disinstallazione su Windows 10/11 e Fedora/Nobara reali.
-2. Verificare account e target Cloudflare, applicare la migrazione D1 remota e configurare i segreti `ADMIN_TOKEN` e `SESSION_SECRET` (ed eventualmente `GITHUB_TOKEN` per repository privato).
-3. Eseguire il deploy del Worker e del sito, quindi verificare `/api/health`, `/api/catalog` e `/?admin`.
-4. Creare la release GitHub `v2.0.0` con gli asset binari originali `Lunar-Setup.exe` e `lunar-2.0.0-1.x86_64.rpm`, includendo i relativi checksum. La pagina Download resta correttamente disattivata finché la release non esiste.
-5. Completare il test del flusso di pubblicazione dal pannello admin allo Store desktop e web.
+1. Provare installazione, primo avvio, aggiornamento, reinstallazione e disinstallazione su Windows 10/11 e Fedora/Nobara reali.
+2. Distribuire nuovamente Worker e sito su Cloudflare: il deploy del 18 dicembre precede le correzioni attuali. La migrazione D1 `0001_init.sql` e i segreti `ADMIN_TOKEN` / `SESSION_SECRET` sono già presenti; non vanno reinseriti o rigenerati senza motivo.
+3. Per abilitare l'upload EXE/RPM dal pannello, configurare il secret Cloudflare `GITHUB_TOKEN` con permesso Contents: Read and write sul solo repository Lunar. Il token non va mai condiviso in chat o inserito nel codice.
+4. Popolare il catalogo D1: attualmente è vuoto. Aggiungere app reali con URL HTTPS, architetture, nome pacchetto e SHA-256 corretti; solo allora lo Store web e desktop mostrerà app installabili.
+5. Creare la release GitHub `v2.0.0` solo dopo i test reali e l'approvazione della pubblicazione. Il sito Download resta correttamente disattivato finché non esistono la release e gli asset originali verificabili.
+6. Provare il flusso completo: upload o allegati release → associazione EXE/RPM nel pannello → pubblicazione D1 → download dal sito e installazione dallo Store desktop.
 
 La pull request #1 resta in bozza e `main` non è stato modificato da questa ricostruzione. Non dichiarare Lunar 2.0 pubblicato finché i passaggi sopra non sono completati. La firma Authenticode Windows non è configurata e non si deve promettere l'assenza di avvisi SmartScreen.
