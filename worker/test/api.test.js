@@ -213,3 +213,86 @@ test("Lunar downloads explain when the configured GitHub release is missing", as
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("admin package upload requires a server-side GitHub write token", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const form = new FormData();
+  form.set("tag", "v2.0.0");
+  form.set("file", new Blob(["fake package"]), "demo.rpm");
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
+    method: "POST",
+    headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+    body: form
+  }), env);
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /GITHUB_TOKEN/i);
+});
+
+test("admin package upload sends the file to the existing GitHub release and returns SHA-256", async () => {
+  const env = createEnv();
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    calls.push({ url, method: init.method || "GET", headers: init.headers, body: init.body });
+    if (url.endsWith("/releases/tags/v2.0.0")) {
+      return Response.json({
+        tag_name: "v2.0.0",
+        html_url: "https://github.com/example/lunar/releases/tag/v2.0.0",
+        upload_url: "https://uploads.github.com/repos/example/lunar/releases/123/assets{?name,label}"
+      });
+    }
+    if (url.startsWith("https://uploads.github.com/")) {
+      assert.equal(init.method, "POST");
+      assert.equal(new Headers(init.headers).get("Authorization"), "Bearer github-write-token-for-test");
+      assert.equal(new Headers(init.headers).get("Content-Type"), "application/octet-stream");
+      assert.ok(init.body instanceof ArrayBuffer);
+      return Response.json({
+        name: "demo.rpm",
+        size: 12,
+        digest: "sha256:" + "a".repeat(64),
+        browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/demo.rpm",
+        content_type: "application/x-rpm"
+      });
+    }
+    throw new Error("Unexpected GitHub URL: " + url);
+  };
+  try {
+    const form = new FormData();
+    form.set("tag", "v2.0.0");
+    form.set("file", new Blob(["fake package"]), "demo.rpm");
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+      body: form
+    }), env);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.asset.name, "demo.rpm");
+    assert.equal(data.asset.sha256, "a".repeat(64));
+    assert.equal(data.asset.url, "https://github.com/example/lunar/releases/download/v2.0.0/demo.rpm");
+    assert.equal(calls.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("admin package upload rejects files outside EXE and RPM formats", async () => {
+  const env = createEnv();
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const form = new FormData();
+  form.set("tag", "v2.0.0");
+  form.set("file", new Blob(["not a package"]), "notes.txt");
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
+    method: "POST",
+    headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+    body: form
+  }), env);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /EXE o RPM/i);
+});
