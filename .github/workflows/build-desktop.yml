@@ -95,6 +95,24 @@ jobs:
           assert.match(worker, /pkg\.size = valid \? Number\(pkg\.size\) : 0/);
           console.log("Worker numeric package metadata matches the desktop C# model");
           NODE
+      - name: Verify package links stay on the official Worker proxy
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const desktop = fs.readFileSync("desktop/Services/PackageInstaller.cs", "utf8");
+          const main = fs.readFileSync("desktop/MainWindow.cs", "utf8");
+          const website = fs.readFileSync("website/app.js", "utf8");
+          assert.match(desktop, /WorkerHost = "quiet-pine-4913\.mazroui-radhwen12\.workers\.dev"/);
+          assert.match(desktop, /public static bool IsWorkerPackageUrl/);
+          assert.match(desktop, /IsWorkerPackageUrl\(finalUri\.ToString\(\), routePlatform, package\.Sha256\)/);
+          assert.match(main, /IsWorkerPackageUrl\(package\.Url, "windows", package\.Sha256\)/);
+          assert.match(main, /IsWorkerPackageUrl\(rpm\.Url, "rpm", rpm\.Sha256\)/);
+          assert.match(website, /function safePackageUrl\(pkg, platform\)/);
+          assert.match(website, /url\.origin !== location\.origin/);
+          assert.match(website, /url\.search !== "\?sha256=" \+ pkg\.sha256\.toLowerCase\(\)/);
+          console.log("Desktop and website accept only same-origin Lunar Worker package routes and matching SHA-256 queries");
+          NODE
       - name: Verify supported desktop platform detection
         run: |
           node --input-type=module - <<'NODE'

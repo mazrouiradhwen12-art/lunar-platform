@@ -7,6 +7,37 @@ public sealed class PackageInstaller
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5) };
     private const long MaximumPackageBytes = 1_500_000_000;
+    private const string WorkerHost = "quiet-pine-4913.mazroui-radhwen12.workers.dev";
+
+    public static bool IsWorkerPackageUrl(string value, string routePlatform, string sha256)
+    {
+        if (routePlatform is not ("windows" or "rpm")
+            || sha256 is not { Length: 64 }
+            || !sha256.All(Uri.IsHexDigit)
+            || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !string.Equals(uri.Host, WorkerHost, StringComparison.OrdinalIgnoreCase)
+            || uri.Port != 443
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Fragment))
+            return false;
+
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length != 4
+            || segments[0] != "download"
+            || segments[1] != "apps"
+            || segments[3] != routePlatform
+            || string.IsNullOrEmpty(segments[2])
+            || segments[2] is "." or ".."
+            || segments[2].Contains("..")
+            || !segments[2].All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-'))
+            return false;
+
+        return string.Equals(
+            uri.Query,
+            "?sha256=" + sha256.ToLowerInvariant(),
+            StringComparison.Ordinal);
+    }
 
     public async Task<string> DownloadAndVerifyAsync(
         PackageInfo package,
@@ -29,6 +60,12 @@ public sealed class PackageInstaller
             || requestedName.Any(char.IsControl))
             throw new InvalidOperationException("Nome del file non valido o contenente un percorso.");
 
+        var routePlatform = requestedName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? "windows"
+            : requestedName.EndsWith(".rpm", StringComparison.OrdinalIgnoreCase) ? "rpm" : "";
+        if (!IsWorkerPackageUrl(package.Url, routePlatform, package.Sha256))
+            throw new InvalidOperationException("Il pacchetto non proviene dal proxy download ufficiale di Lunar.");
+
         var fileName = requestedName;
         var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Lunar");
         Directory.CreateDirectory(downloads);
@@ -46,8 +83,9 @@ public sealed class PackageInstaller
             using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps)
-                throw new InvalidOperationException("Il server ha reindirizzato il download a un indirizzo non HTTPS.");
+            if (response.RequestMessage?.RequestUri is not Uri finalUri
+                || !IsWorkerPackageUrl(finalUri.ToString(), routePlatform, package.Sha256))
+                throw new InvalidOperationException("Il proxy Lunar ha reindirizzato il download fuori dal percorso ufficiale.");
             if (response.Content.Headers.ContentLength is long length && length > MaximumPackageBytes)
                 throw new InvalidOperationException("Il pacchetto supera il limite di dimensione consentito.");
 

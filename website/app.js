@@ -65,6 +65,21 @@
       return url.protocol === "https:" ? url.href : "";
     } catch { return ""; }
   }
+  function safePackageUrl(pkg, platform) {
+    try {
+      if (!pkg?.sha256 || !/^[a-f0-9]{64}$/i.test(pkg.sha256)) return "";
+      const url = new URL(pkg.url);
+      const routePlatform = platform === "windows" ? "windows" : "rpm";
+      const parts = url.pathname.split("/").filter(Boolean);
+      if (url.protocol !== "https:" || url.origin !== location.origin
+        || url.username || url.password || url.hash
+        || parts.length !== 4 || parts[0] !== "download" || parts[1] !== "apps"
+        || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(parts[2])
+        || parts[2].includes("..") || parts[3] !== routePlatform
+        || url.search !== "?sha256=" + pkg.sha256.toLowerCase()) return "";
+      return url.href;
+    } catch { return ""; }
+  }
   function platformPackage(app, platform) {
     const compatibility = app.compatibility || {};
     const packages = app.packages || {};
@@ -73,7 +88,7 @@
       ? compatibility.windows?.available === true
       : (compatibility.fedora?.available === true || compatibility.nobara?.available === true);
     const verified = /^[a-f0-9]{64}$/i.test(pkg?.sha256 || "");
-    return supported && pkg?.url && pkg?.fileName && verified && safeHttpUrl(pkg.url) ? pkg : null;
+    return supported && pkg?.url && pkg?.fileName && verified && safePackageUrl(pkg, platform) ? pkg : null;
   }
   function appPreference(app) {
     return appPlatforms[app.id] || globalPlatform;
@@ -289,7 +304,7 @@
     const install = document.createElement("a");
     install.className = "button button-green";
     install.textContent = pkg ? "INSTALLA PER " + (platform === "windows" ? "WINDOWS" : "FEDORA / NOBARA") : "NON DISPONIBILE";
-    install.href = pkg ? safeHttpUrl(pkg.url) : "#";
+    install.href = pkg ? safePackageUrl(pkg, platform) : "#";
     if (pkg) { install.target = "_blank"; install.rel = "noopener noreferrer"; }
     else { install.classList.add("is-disabled"); install.setAttribute("aria-disabled", "true"); install.addEventListener("click", e => e.preventDefault()); }
     const favorite = document.createElement("button");
@@ -470,7 +485,7 @@
     const action = document.createElement("div"); action.className = "modal-actions";
     const system = effectivePlatform(app), pkg = platformPackage(app, system);
     if (pkg) {
-      const link = document.createElement("a"); link.className = "button button-green"; link.href = safeHttpUrl(pkg.url);
+      const link = document.createElement("a"); link.className = "button button-green"; link.href = safePackageUrl(pkg, system);
       link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "Scarica per " + platformNames[system]; action.append(link);
     }
     const alt = document.createElement("button"); alt.className = "button button-outline"; alt.textContent = "Non è il tuo sistema?"; alt.addEventListener("click", () => { closeModals(); openPlatformModal(app); }); action.append(alt);

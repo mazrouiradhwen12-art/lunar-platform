@@ -364,7 +364,7 @@ public sealed class MainWindow : Window
         content.Children.Add(Body(app.ShortDescription is { Length: > 0 } ? app.ShortDescription : app.Subtitle is { Length: > 0 } ? app.Subtitle : app.Description));
         var platform = EffectivePlatform(app);
         var package = GetPackage(app, platform);
-        var valid = package is not null && ValidPackage(package);
+        var valid = package is not null && ValidPackage(package, platform == "windows" ? "windows" : "rpm");
         var installLabel = package is null
             ? "NON DISPONIBILE"
             : !valid ? "PACCHETTO DA VERIFICARE"
@@ -532,7 +532,7 @@ public sealed class MainWindow : Window
             var pkg = GetPackage(app, key);
             info.Text = pkg is null
                 ? "Questa applicazione non ha un pacchetto pubblicato per il sistema selezionato. Nessun download verrà proposto."
-                : !ValidPackage(pkg)
+                : !ValidPackage(pkg, key == "windows" ? "windows" : "rpm")
                     ? "Il pacchetto è elencato ma non ha nome file o SHA-256 valido. Lunar non lo installerà."
                     : "Pacchetto verificato nel catalogo: " + pkg.FileName + ". Il checksum verrà ricontrollato dopo il download.";
         }
@@ -590,7 +590,7 @@ public sealed class MainWindow : Window
                 await ShowMessageAsync("Pacchetto non disponibile", "Il catalogo non contiene un pacchetto per la piattaforma selezionata.");
                 return;
             }
-            if (!ValidPackage(package))
+            if (!ValidPackage(package, platform == "windows" ? "windows" : "rpm"))
             {
                 await ShowMessageAsync("Pacchetto non verificabile", "Manca un URL HTTPS, un nome file o un checksum SHA-256 valido. L'installazione è bloccata.");
                 return;
@@ -851,7 +851,7 @@ public sealed class MainWindow : Window
             if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return null;
             var package = app.Packages.Windows;
             return app.Compatibility.Windows.Available
-                && IsHttps(package.Url)
+                && PackageInstaller.IsWorkerPackageUrl(package.Url, "windows", package.Sha256)
                 && SupportsArchitecture(package, app.Compatibility.Windows.Architectures)
                     ? package : null;
         }
@@ -862,7 +862,9 @@ public sealed class MainWindow : Window
         var rpm = app.Packages.Rpm;
         var linuxArchitectures = app.Compatibility.Fedora.Architectures
             .Concat(app.Compatibility.Nobara.Architectures);
-        return compatibleLinux && IsHttps(rpm.Url) && SupportsArchitecture(rpm, linuxArchitectures)
+        return compatibleLinux
+            && PackageInstaller.IsWorkerPackageUrl(rpm.Url, "rpm", rpm.Sha256)
+            && SupportsArchitecture(rpm, linuxArchitectures)
             ? rpm : null;
     }
 
@@ -890,11 +892,12 @@ public sealed class MainWindow : Window
             _ => value.Trim().ToLowerInvariant()
         };
 
-    private static bool ValidPackage(PackageInfo package) =>
-        IsHttps(package.Url) &&
+    private static bool ValidPackage(PackageInfo package, string routePlatform) =>
+        PackageInstaller.IsWorkerPackageUrl(package.Url, routePlatform, package.Sha256) &&
         !string.IsNullOrWhiteSpace(package.FileName) &&
-        package.Sha256 is { Length: 64 } &&
-        package.Sha256.All(Uri.IsHexDigit);
+        (routePlatform == "windows"
+            ? package.FileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            : package.FileName.EndsWith(".rpm", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsHttps(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
