@@ -334,7 +334,7 @@ async function handleApi(request, env) {
     if (!env.GITHUB_TOKEN) {
       return json({ error: "Caricamento non configurato. Aggiungi al Worker un GITHUB_TOKEN con permesso Contents: Read and write." }, 503);
     }
-    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
+    const repo = GH_OWNER + "/" + GH_REPO;
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
 
     let form;
@@ -357,8 +357,14 @@ async function handleApi(request, env) {
     if (file.size < 1 || file.size > maxBytes) {
       return json({ error: "Il file deve avere dimensione compresa tra 1 byte e 75 MB." }, 413);
     }
+    const magic = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    const isExe = /\.exe$/i.test(fileName);
+    const validMagic = isExe
+      ? magic[0] === 0x4d && magic[1] === 0x5a
+      : magic[0] === 0xed && magic[1] === 0xab && magic[2] === 0xee && magic[3] === 0xdb;
+    if (!validMagic) return json({ error: isExe ? "Firma EXE MZ non valida." : "Firma RPM ED AB EE DB non valida." }, 400);
 
-    const apiBase = "https://api.github.com/repos/" + repo;
+    const apiBase = "https://api.github.com/repos/" + GH_OWNER + "/" + GH_REPO;
     const githubHeaders = {
       "Accept": "application/vnd.github+json",
       "Authorization": "Bearer " + env.GITHUB_TOKEN,
@@ -435,6 +441,13 @@ async function handleApi(request, env) {
     if (file.size < 1 || file.size > maxBytes) {
       return json({ error: "Ogni immagine deve pesare da 1 byte a 10 MB." }, 413);
     }
+    const signature = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const validImage = extension === "png" ? signature[0] === 0x89 && signature[1] === 0x50 && signature[2] === 0x4e && signature[3] === 0x47
+      : (extension === "jpg" || extension === "jpeg") ? signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff
+      : extension === "gif" ? /^GIF8[79]a$/.test(String.fromCharCode(...signature.slice(0, 6)))
+      : extension === "webp" ? String.fromCharCode(...signature.slice(0, 4)) === "RIFF" && String.fromCharCode(...signature.slice(8, 12)) === "WEBP"
+      : false;
+    if (!validImage) return json({ error: "Il contenuto non corrisponde al formato immagine dichiarato." }, 400);
     const safeOriginal = String(file.name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
       .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || ("image." + extension);
     const fileName = crypto.randomUUID() + "-" + safeOriginal;
@@ -483,12 +496,11 @@ async function handleApi(request, env) {
     if (uploadResponse.status === 422) return json({ error: "GitHub ha rifiutato il file. Riprova con un altro nome." }, 409);
     if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato l'immagine.", status: uploadResponse.status }, 502);
     const asset = await uploadResponse.json();
-    const assetUrl = String(asset.browser_download_url || "");
-    if (!assetUrl.startsWith("https://github.com/")) return json({ error: "GitHub non ha restituito un URL pubblico HTTPS valido." }, 502);
+    const assetUrl = new URL("/media/" + encodeURIComponent(release.tag_name) + "/" + encodeURIComponent(asset.name || fileName), new URL(request.url).origin).toString();
     return json({
       ok: true,
       release: { tag: release.tag_name, url: release.html_url },
-      asset: { name: asset.name || fileName, url: assetUrl, size: asset.size ?? file.size, contentType: asset.content_type || acceptedMime }
+      asset: { id: Number(asset.id), name: asset.name || fileName, url: assetUrl, size: asset.size ?? file.size, contentType: asset.content_type || acceptedMime }
     });
   }
   if (path === "/api/admin/github/releases" && request.method === "GET") {
