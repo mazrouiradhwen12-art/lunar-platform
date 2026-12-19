@@ -30,6 +30,7 @@ public sealed class MainWindow : Window
     private bool _catalogLoading;
     private readonly DispatcherTimer _autoUpdateTimer = new() { Interval = TimeSpan.FromHours(6) };
     private bool _automaticUpdateCheckRunning;
+    private readonly HashSet<string> _activeInstallations = new(StringComparer.OrdinalIgnoreCase);
     private string _lastNotifiedUpdateSignature = "";
 
     public MainWindow()
@@ -566,56 +567,71 @@ public sealed class MainWindow : Window
 
     private async Task InstallAppAsync(LunarApp app)
     {
-        var platform = EffectivePlatform(app);
-        if (platform == "linux" && (!OperatingSystem.IsLinux() || !IsFedoraOrNobara()))
+        if (!_activeInstallations.Add(app.Id))
         {
-            await ShowMessageAsync("Sistema non compatibile", OperatingSystem.IsLinux()
-                ? "L'installazione RPM automatica è supportata soltanto su Fedora e Nobara. Nessun comando di sistema verrà eseguito."
-                : "Un pacchetto RPM può essere installato soltanto su Fedora o Nobara. Usa Lunar sul sistema di destinazione.");
+            await ShowMessageAsync("Operazione già in corso", "Lunar sta già scaricando o installando questa applicazione. Attendi che termini prima di riprovare.");
             return;
         }
-        var package = GetPackage(app, platform);
-        if (package is null)
-        {
-            await ShowMessageAsync("Pacchetto non disponibile", "Il catalogo non contiene un pacchetto per la piattaforma selezionata.");
-            return;
-        }
-        if (!ValidPackage(package))
-        {
-            await ShowMessageAsync("Pacchetto non verificabile", "Manca un URL HTTPS, un nome file o un checksum SHA-256 valido. L'installazione è bloccata.");
-            return;
-        }
-        var confirmText = "Lunar scaricherà " + package.FileName + ", verificherà il checksum SHA-256 e poi avvierà " +
-            (platform == "windows" ? (OperatingSystem.IsLinux() ? "il setup Windows tramite Wine, se disponibile." : "il setup Windows.") : "l'installazione RPM tramite il gestore pacchetti.");
-        if (!await ConfirmAsync("Conferma installazione", confirmText)) return;
 
-        _status.Text = "Download di " + app.Name + " in corso…";
         try
         {
-            var progress = new Progress<double>(value => _status.Text = "Download " + app.Name + " · " + value.ToString("0") + "%");
-            var downloaded = await _installer.DownloadAndVerifyAsync(package, progress);
-            var record = new DownloadRecord
+            var platform = EffectivePlatform(app);
+            if (platform == "linux" && (!OperatingSystem.IsLinux() || !IsFedoraOrNobara()))
             {
-                AppId = app.Id, AppName = app.Name, Version = app.Version,
-                FileName = package.FileName, Platform = platform, Status = "Download completato · SHA-256 verificato", UpdatedAt = DateTime.UtcNow
-            };
-            _state.Downloads.Add(record);
-            SaveLocalState();
-            _status.Text = "Checksum verificato. Avvio installazione…";
-            var result = await _installer.InstallAsync(downloaded, platform);
-            record.Status = result;
-            record.UpdatedAt = DateTime.UtcNow;
-            if (result == "Installazione RPM completata." || result == "Installazione Windows completata.")
-                _state.InstalledVersions[app.Id] = app.Version;
-            SaveLocalState();
-            _status.Text = "Operazione completata.";
-            await ShowMessageAsync("Lunar · " + app.Name, result);
-            SetPage(_currentPage);
+                await ShowMessageAsync("Sistema non compatibile", OperatingSystem.IsLinux()
+                    ? "L'installazione RPM automatica è supportata soltanto su Fedora e Nobara. Nessun comando di sistema verrà eseguito."
+                    : "Un pacchetto RPM può essere installato soltanto su Fedora o Nobara. Usa Lunar sul sistema di destinazione.");
+                return;
+            }
+
+            var package = GetPackage(app, platform);
+            if (package is null)
+            {
+                await ShowMessageAsync("Pacchetto non disponibile", "Il catalogo non contiene un pacchetto per la piattaforma selezionata.");
+                return;
+            }
+            if (!ValidPackage(package))
+            {
+                await ShowMessageAsync("Pacchetto non verificabile", "Manca un URL HTTPS, un nome file o un checksum SHA-256 valido. L'installazione è bloccata.");
+                return;
+            }
+
+            var confirmText = "Lunar scaricherà " + package.FileName + ", verificherà il checksum SHA-256 e poi avvierà " +
+                (platform == "windows" ? (OperatingSystem.IsLinux() ? "il setup Windows tramite Wine, se disponibile." : "il setup Windows.") : "l'installazione RPM tramite il gestore pacchetti.");
+            if (!await ConfirmAsync("Conferma installazione", confirmText)) return;
+
+            _status.Text = "Download di " + app.Name + " in corso…";
+            try
+            {
+                var progress = new Progress<double>(value => _status.Text = "Download " + app.Name + " · " + value.ToString("0") + "%");
+                var downloaded = await _installer.DownloadAndVerifyAsync(package, progress);
+                var record = new DownloadRecord
+                {
+                    AppId = app.Id, AppName = app.Name, Version = app.Version,
+                    FileName = package.FileName, Platform = platform, Status = "Download completato · SHA-256 verificato", UpdatedAt = DateTime.UtcNow
+                };
+                _state.Downloads.Add(record);
+                SaveLocalState();
+                _status.Text = "Checksum verificato. Avvio installazione…";
+                var result = await _installer.InstallAsync(downloaded, platform);
+                record.Status = result;
+                record.UpdatedAt = DateTime.UtcNow;
+                if (result == "Installazione RPM completata." || result == "Installazione Windows completata.")
+                    _state.InstalledVersions[app.Id] = app.Version;
+                SaveLocalState();
+                _status.Text = "Operazione completata.";
+                await ShowMessageAsync("Lunar · " + app.Name, result);
+                SetPage(_currentPage);
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "Operazione non completata.";
+                await ShowMessageAsync("Errore di download o installazione", ex.Message);
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            _status.Text = "Operazione non completata.";
-            await ShowMessageAsync("Errore di download o installazione", ex.Message);
+            _activeInstallations.Remove(app.Id);
         }
     }
 
