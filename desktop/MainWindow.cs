@@ -432,7 +432,7 @@ public sealed class MainWindow : Window
         {
             stack.Children.Add(Heading("Pacchetti", 14));
             foreach (var (label, package) in packageRows)
-                stack.Children.Add(Body(label + ": " + package.FileName + (string.IsNullOrWhiteSpace(package.Size) ? "" : " · " + package.Size)));
+                stack.Children.Add(Body(label + ": " + package.FileName + (package.Size > 0 ? " · " + FormatBytes(package.Size) : "")));
         }
         if (app.Guides.Troubleshooting.Count > 0)
         {
@@ -967,6 +967,20 @@ public sealed class MainWindow : Window
         left.Children.Add(Label(description, 10, "#74808A"));
         row.Children.Add(left); row.Children.Add(input);
         return new Border { Background = Brushes.White, BorderBrush = Brush.Parse("#E4E7EB"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(17), Child = row };
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes <= 0) return "dimensione non disponibile";
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double value = bytes;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return value.ToString("0.#") + " " + units[unit];
     }
 
     private static TextBlock Heading(string text, double size) => new() { Text = text, FontSize = size, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#20242B"), TextWrapping = TextWrapping.Wrap };

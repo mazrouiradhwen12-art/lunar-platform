@@ -80,6 +80,19 @@ jobs:
           assert.ok(worker.includes("/api/admin/github/image"));
           console.log("Website navigation, downloads, Wine card and admin upload routes OK");
           NODE
+      - name: Verify Worker and desktop package metadata contract
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const models = fs.readFileSync("desktop/Models.cs", "utf8");
+          const worker = fs.readFileSync("worker/src/index.js", "utf8");
+          assert.match(models, /JsonPropertyName\("size"\)\]\s*public long Size/);
+          assert.match(models, /JsonPropertyName\("releaseTag"\)\]\s*public string ReleaseTag/);
+          assert.match(models, /JsonPropertyName\("assetId"\)\]\s*public long\? AssetId/);
+          assert.match(worker, /pkg\.size = valid \? Number\(pkg\.size\) : 0/);
+          console.log("Worker numeric package metadata matches the desktop C# model");
+          NODE
       - name: Validate Wrangler JSON
         run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
       - name: Bundle Cloudflare Worker in dry-run mode

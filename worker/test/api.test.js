@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
 class FakeD1 {
-  constructor({ fail = false, existingIds = [] } = {}) {
+  constructor({ fail = false, existingIds = [], catalogApps = [] } = {}) {
     this.fail = fail;
     this.existingIds = new Set(existingIds);
+    this.catalogApps = catalogApps;
     this.executed = [];
   }
 
@@ -30,7 +31,7 @@ class FakeD1 {
       async all() {
         if (db.fail) throw new Error("D1 unavailable");
         if (sql.includes("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published'")) {
-          return { results: [] };
+          return { results: db.catalogApps };
         }
         return { results: [] };
       },
@@ -97,6 +98,44 @@ test("public catalog responds with a stable empty catalog", async () => {
   const response = await worker.fetch(new Request("https://lunar.example/api/catalog"), env);
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json()).apps, []);
+});
+
+test("public catalog exposes numeric package sizes for the desktop C# contract", async () => {
+  const sha256 = "a".repeat(64);
+  const manifest = {
+    id: "demo-app",
+    name: "Demo App",
+    version: "1.2.3",
+    category: "Utility",
+    shortDescription: "A test utility.",
+    description: "Test application.",
+    status: "published",
+    compatibility: {
+      windows: { available: true, architectures: ["x86_64"] },
+      fedora: { available: false },
+      nobara: { available: false }
+    },
+    packages: {
+      windows: {
+        url: "https://github.com/mazrouiradhwen12-art/lunar-platform/releases/download/v1.2.3/Lunar-Setup.exe",
+        fileName: "Lunar-Setup.exe",
+        size: 12345,
+        sha256,
+        architectures: ["x86_64"]
+      },
+      rpm: {}
+    }
+  };
+  const env = createEnv({ catalogApps: [{ manifest_json: JSON.stringify(manifest) }] });
+  const response = await worker.fetch(new Request("https://lunar.example/api/catalog"), env);
+  assert.equal(response.status, 200);
+  const app = (await response.json()).apps[0];
+  assert.equal(app.compatibility.windows.available, true);
+  assert.equal(typeof app.packages.windows.size, "number");
+  assert.equal(app.packages.windows.size, 12345);
+  assert.equal(app.packages.windows.releaseTag, "v1.2.3");
+  assert.equal(app.packages.windows.assetId, null);
+  assert.equal(app.packages.windows.url, "https://lunar.example/download/apps/demo-app/windows?sha256=" + sha256);
 });
 
 test("admin APIs reject requests without a session", async () => {
