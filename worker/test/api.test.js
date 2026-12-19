@@ -154,12 +154,14 @@ test("Lunar downloads expose only release assets with valid SHA-256 digests", as
       published_at: "2026-12-19T09:00:00Z",
       assets: [
         {
+          id: 1001,
           name: "Lunar-Setup.exe",
           browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/Lunar-Setup.exe",
           size: 1000,
           digest: "sha256:" + "a".repeat(64)
         },
         {
+          id: 1002,
           name: "lunar-2.0.0-1.x86_64.rpm",
           browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/lunar-2.0.0-1.x86_64.rpm",
           size: 2000,
@@ -268,7 +270,7 @@ test("admin package upload sends the file to the existing GitHub release and ret
   try {
     const form = new FormData();
     form.set("tag", "v2.0.0");
-    form.set("file", new Blob(["fake package"]), "demo.rpm");
+    form.set("file", new Blob([new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4])]), "demo.rpm");
     const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
       method: "POST",
       headers: { "Origin": "https://lunar.example", "Cookie": cookie },
