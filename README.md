@@ -47,13 +47,12 @@ Per eseguire i test del Worker da `worker/`: `npm test`.
 
 ## Configurazione produzione Cloudflare
 
-**Non eseguire il deploy finché non hai verificato l'account, il Worker e il database selezionati.** La configurazione usa il nome Worker storico `quiet-pine-4913` e il D1 `lunar-db`, ma nessuna modifica è stata ancora pubblicata online da questa branch.
+**Target di produzione verificato:** Worker `quiet-pine-4913` e database D1 `lunar-db`. Il 18 dicembre 2026 è stata distribuita una prima versione della branch v2 e la migrazione D1 è stata applicata. Le correzioni successive descritte in questa branch devono ancora essere distribuite nuovamente al Worker e agli asset statici: il sito online può quindi mostrare una versione precedente a quella del codice qui presente.
 
 1. Accedi al progetto Cloudflare dal terminale: `npx wrangler login`.
 2. Entra nella cartella `worker/` e verifica il target: `npx wrangler whoami` e `npx wrangler deployments list`.
-3. Applica la nuova migrazione non distruttiva: `npm run db:apply`. Crea solo `lunar_apps_v2` e `lunar_admin_login_attempts`; non elimina le tabelle preesistenti.
-4. Crea un token amministratore lungo e casuale, poi impostalo come secret: `npx wrangler secret put ADMIN_TOKEN`.
-5. Crea un segreto HMAC di almeno 32 caratteri e impostalo come secret: `npx wrangler secret put SESSION_SECRET`.
+3. La migrazione non distruttiva `0001_init.sql` è già stata applicata al D1 remoto: crea solo `lunar_apps_v2` e `lunar_admin_login_attempts`; non elimina le tabelle preesistenti. Verifica lo stato con `npm run db:status`.
+4. I segreti `ADMIN_TOKEN` e `SESSION_SECRET` sono già configurati sul Worker remoto. Non ristamparli nel terminale, non inserirli nel repository e non rigenerarli senza necessità. Il file di copia locale è conservato nella configurazione protetta dell'utente.
 6. Per repository GitHub pubblici il token GitHub non è necessario per leggere le release. Per un repository privato, configura solo sul Worker un token con accesso in sola lettura alle release: `npx wrangler secret put GITHUB_TOKEN`.
 7. Verifica che `GITHUB_REPOSITORY` e `LUNAR_RELEASE_TAG` in `wrangler.jsonc` corrispondano al repository e alla release che intendi distribuire.
 8. Solo dopo i controlli, esegui `npm run deploy`.
@@ -78,7 +77,7 @@ Le immagini vengono attualmente collegate tramite URL HTTPS. Il pannello non car
 
 ## Pubblicazione Lunar Desktop
 
-La pagina Download v2 cerca la release configurata con tag `v2.0.0`. La release non va creata finché le build e i test reali non sono superati. Il setup Windows e l'RPM saranno attivati automaticamente solo quando la release contiene gli asset previsti e i digest SHA-256 sono disponibili.
+La pagina Download v2 cerca la release configurata con tag `v2.0.0`. I pulsanti si attivano esclusivamente se l'API GitHub restituisce l'asset giusto, un URL HTTPS e un digest SHA-256 di 64 caratteri. Ora il sito mostra anche il motivo per cui un file non è disponibile, invece di nascondere gli errori. Il Worker seleziona l'RPM x86_64 e scarta asset senza digest valido. La pipeline è predisposta per creare la GitHub Release quando viene pubblicato un tag `v*`: compila EXE e RPM, calcola `SHA256SUMS` e allega i file originali. Non creare il tag stabile finché build, installazione reale e approvazione della pubblicazione non sono completate.
 
 ## Sicurezza e limiti attuali
 
@@ -95,11 +94,11 @@ La pagina Download v2 cerca la release configurata con tag `v2.0.0`. La release 
 
 ## Stato verificato — 18 dicembre 2026
 
-La pipeline GitHub Actions sul commit `5354ff45591321e27048e0c00c48829c24206c30` è terminata con successo sull'evento push. La pipeline della pull request è stata avviata sullo stesso commit ed è in verifica conclusiva.
+La pipeline GitHub Actions sul commit `38f56a2ab64a28b1fafc4104ca41e9b561a5ee79` ha completato con successo la validazione, la build Windows/installer e il pacchetto RPM. Dopo tale run sono state aggiunte altre correzioni al flusso di download, alla validazione degli asset, alla gestione dei download concorrenti e alla barra di avanzamento; la CI per il commit più recente deve terminare prima di considerare i nuovi binari verificati.
 
 Controlli completati:
 - sintassi JavaScript, configurazione Wrangler e bundling Worker in dry-run;
-- sei test di regressione Worker: D1 health, errore D1, catalogo, admin senza sessione, protezione cross-origin e blocco delle sovrascritture;
+- test di regressione Worker per D1 health, errore D1, catalogo, admin senza sessione, protezione cross-origin, blocco delle sovrascritture e discovery dei pacchetti release;
 - verifica dei link desktop/mobile e delle route Store;
 - applicazione della migrazione D1 a un database SQLite temporaneo;
 - build self-contained Windows x64, creazione di `Lunar-Setup.exe` e checksum;
