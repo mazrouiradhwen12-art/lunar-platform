@@ -522,7 +522,7 @@
       url: get(prefix + "Url"), fileName: get(prefix + "File"), size: get(prefix + "Size"),
       sha256: get(prefix + "Sha").toLowerCase(), releaseUrl: get(prefix + "Release"),
       version: get("version"), releaseTag: get(prefix + "ReleaseTag"), assetId: Number(get(prefix + "AssetId")) || null,
-      architectures: prefix === "windows" ? csv(get("windowsArch")) : csv(get("fedoraArch") + "," + get("nobaraArch"))
+      architectures: prefix === "windows" ? [...new Set(csv(get("windowsArch")).map(value => value.toLowerCase()))] : [...new Set([...csv(get("fedoraArch")), ...csv(get("nobaraArch"))].map(value => value.toLowerCase()))]
     });
     const os = (name, modes) => ({
       available: bool(name + "Available"),
