@@ -96,7 +96,7 @@ La pagina Download v2 cerca la release configurata con tag `v2.0.0`. I pulsanti 
 
 La pipeline completa sul commit `b915e5070f0e8ed89135fe56960da7beb90f72b2` è riuscita: 11 test Worker, validazione sito/Worker/D1, build Windows x64 con Inno Setup e RPM x86_64. Gli artefatti Windows e RPM sono stati scaricati e i checksum forniti dalla CI sono stati verificati localmente.
 
-Il commit corrente `c01278ec4852c2cf3040fcf59ec6da0c14778868` contiene inoltre la correzione che mantiene i campi dell'editor mentre si associano EXE e RPM alla stessa app, più un controllo CI dedicato. La validazione su questo commit è passata; le ricompilazioni finali Windows e RPM sono state avviate.
+Il commit `c01278ec4852c2cf3040fcf59ec6da0c14778868` contiene inoltre la correzione che mantiene i campi dell'editor mentre si associano EXE e RPM alla stessa app, più un controllo CI dedicato. Anche su questo commit la pipeline completa è terminata con successo: validazione, setup Windows e RPM.
 
 Controlli completati sulla pipeline riuscita:
 - sintassi JavaScript, configurazione Wrangler e bundling Worker in dry-run;
@@ -107,8 +107,8 @@ Controlli completati sulla pipeline riuscita:
 - build self-contained Linux x86_64, creazione RPM, checksum, controllo `rpm --checksig` e file inclusi.
 
 Gli artefatti della build completa riuscita sono disponibili nella run GitHub Actions:
-- [Build push b915e50](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50471241829)
-- [Build pull request b915e50](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50471244908)
+- [Build push c01278e](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50471599196)
+- [Build pull request c01278e](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50471603105)
 
 Questi test dimostrano che sorgenti e pacchetti vengono compilati e verificati nei runner GitHub. Non equivalgono a test di installazione su un PC Windows o Fedora/Nobara reale.
 
