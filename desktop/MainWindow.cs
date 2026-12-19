@@ -600,11 +600,44 @@ public sealed class MainWindow : Window
                 (platform == "windows" ? (OperatingSystem.IsLinux() ? "il setup Windows tramite Wine, se disponibile." : "il setup Windows.") : "l'installazione RPM tramite il gestore pacchetti.");
             if (!await ConfirmAsync("Conferma installazione", confirmText)) return;
 
+            var progressBar = new ProgressBar { Minimum = 0, Maximum = 100, Value = 0, Height = 14 };
+            var progressLabel = Body("Preparazione del download…");
+            var progressWindow = new Window
+            {
+                Title = "Lunar · " + app.Name,
+                Width = 430,
+                Height = 170,
+                MinWidth = 380,
+                CanResize = false,
+                ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = Brushes.White,
+                Content = new StackPanel
+                {
+                    Margin = new Thickness(22),
+                    Spacing = 13,
+                    Children =
+                    {
+                        Heading("Download e verifica", 19),
+                        progressLabel,
+                        progressBar,
+                        Label("Il file verrà avviato soltanto dopo il controllo SHA-256.", 10, "#687385")
+                    }
+                }
+            };
+            progressWindow.Show(this);
             _status.Text = "Download di " + app.Name + " in corso…";
             try
             {
-                var progress = new Progress<double>(value => _status.Text = "Download " + app.Name + " · " + value.ToString("0") + "%");
+                var progress = new Progress<double>(value => Dispatcher.UIThread.Post(() =>
+                {
+                    progressBar.Value = value;
+                    progressLabel.Text = "Download " + app.Name + " · " + value.ToString("0") + "%";
+                    _status.Text = "Download " + app.Name + " · " + value.ToString("0") + "%";
+                }));
                 var downloaded = await _installer.DownloadAndVerifyAsync(package, progress);
+                progressBar.Value = 100;
+                progressLabel.Text = "Checksum SHA-256 verificato. Avvio dell'installazione…";
                 var record = new DownloadRecord
                 {
                     AppId = app.Id, AppName = app.Name, Version = app.Version,
@@ -620,11 +653,13 @@ public sealed class MainWindow : Window
                     _state.InstalledVersions[app.Id] = app.Version;
                 SaveLocalState();
                 _status.Text = "Operazione completata.";
+                progressWindow.Close();
                 await ShowMessageAsync("Lunar · " + app.Name, result);
                 SetPage(_currentPage);
             }
             catch (Exception ex)
             {
+                progressWindow.Close();
                 _status.Text = "Operazione non completata.";
                 await ShowMessageAsync("Errore di download o installazione", ex.Message);
             }
@@ -819,7 +854,9 @@ public sealed class MainWindow : Window
                     ? package : null;
         }
 
-        var compatibleLinux = app.Compatibility.Fedora.Available || app.Compatibility.Nobara.Available;
+        var compatibleLinux = OperatingSystem.IsLinux()
+            && IsFedoraOrNobara()
+            && (app.Compatibility.Fedora.Available || app.Compatibility.Nobara.Available);
         var rpm = app.Packages.Rpm;
         var linuxArchitectures = app.Compatibility.Fedora.Architectures
             .Concat(app.Compatibility.Nobara.Architectures);
