@@ -431,6 +431,7 @@
       xhr.setRequestHeader("Content-Type", file.type);
       xhr.setRequestHeader("X-Lunar-File-Name", file.name);
       xhr.setRequestHeader("X-Lunar-Release-Tag", tag);
+      xhr.setRequestHeader("X-Lunar-File-Size", String(file.size));
       xhr.upload.onprogress = event => {
         if (event.lengthComputable && onProgress) onProgress(Math.round(event.loaded / event.total * 100));
       };
@@ -616,6 +617,7 @@
         xhr.setRequestHeader("X-Lunar-Platform", platform);
         xhr.setRequestHeader("X-Lunar-File-Name", file.name);
         xhr.setRequestHeader("X-Lunar-SHA256", digest);
+        xhr.setRequestHeader("X-Lunar-File-Size", String(file.size));
         xhr.upload.onprogress = event => {
           if (event.lengthComputable) status.textContent = "Caricamento su GitHub… " + Math.round(event.loaded / event.total * 100) + "%";
         };
