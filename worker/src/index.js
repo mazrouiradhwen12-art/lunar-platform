@@ -789,19 +789,40 @@ async function handleApi(request, env) {
   if (fileMatch && request.method === "DELETE") {
     const row = await env.DB.prepare("SELECT * FROM lunar_files WHERE id = ?").bind(fileMatch[1]).first();
     if (!row) return json({ error: "File non trovato nell'archivio." }, 404);
-    if (row.app_id) {
-      const app = await env.DB.prepare("SELECT status, manifest_json FROM lunar_apps_v2 WHERE id = ?").bind(row.app_id).first();
-      if (app?.status === "published") {
-        let manifest = {};
-        try { manifest = JSON.parse(app.manifest_json || "{}"); } catch {}
-        const linked = [manifest.packages?.windows, manifest.packages?.rpm].some(pkg => Number(pkg?.assetId) === Number(row.github_asset_id));
-        if (linked) return json({ error: "File collegato a un'app pubblicata. Scollega o sostituisci prima il pacchetto." }, 409);
+    let repository;
+    try { repository = appRepositoryForUpload(env); }
+    catch (error) { return json({ error: error.message }, 503); }
+    if (String(row.github_repository || "") !== repository) {
+      return json({ error: "Il file appartiene a un repository diverso dall'ambiente Lunar corrente." }, 403);
+    }
+    const assetId = Number(row.github_asset_id);
+    if (!Number.isSafeInteger(assetId) || assetId < 1) {
+      return json({ error: "ID asset GitHub non valido: eliminazione bloccata." }, 409);
+    }
+    if (row.file_kind === "package") {
+      let publishedApps;
+      try {
+        publishedApps = await env.DB.prepare(
+          "SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published'"
+        ).all();
+      } catch {
+        return json({ error: "Impossibile verificare i pacchetti pubblicati. Eliminazione bloccata per sicurezza." }, 503);
+      }
+      for (const app of publishedApps.results || []) {
+        let manifest;
+        try {
+          manifest = JSON.parse(app.manifest_json || "{}");
+        } catch {
+          return json({ error: "Un manifest pubblicato non è leggibile. Eliminazione bloccata per sicurezza." }, 503);
+        }
+        const linked = [manifest.packages?.windows, manifest.packages?.rpm]
+          .some(pkg => Number(pkg?.assetId) === assetId);
+        if (linked) {
+          return json({ error: "File collegato a un'app pubblicata. Scollega o sostituisci prima il pacchetto." }, 409);
+        }
       }
     }
     if (!env.GITHUB_TOKEN) return json({ error: "Token GitHub di scrittura non configurato." }, 503);
-    const repository = String(row.github_repository || "");
-    const expectedRepositories = ["mazrouiradhwen12-art/lunar-apps", "mazrouiradhwen12-art/lunar-apps-staging"];
-    if (!expectedRepositories.includes(repository)) return json({ error: "Repository file non autorizzato." }, 403);
     await env.DB.prepare("UPDATE lunar_files SET status='deleting', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
     let response;
     try {

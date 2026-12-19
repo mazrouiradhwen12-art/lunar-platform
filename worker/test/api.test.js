@@ -63,7 +63,10 @@ class FakeD1 {
         if (db.fail) throw new Error("D1 unavailable");
         if (sql.includes("FROM lunar_files")) return { results: [...db.fileRows.values()] };
         if (sql.includes("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published'")) {
-          return { results: db.catalogApps };
+          const publishedFromRows = [...db.appRows.values()]
+            .filter(row => row.status === "published")
+            .map(row => ({ manifest_json: row.manifest_json }));
+          return { results: db.catalogApps.length ? db.catalogApps : publishedFromRows };
         }
         return { results: [] };
       },
@@ -82,7 +85,9 @@ function createEnv(options = {}) {
     DB: new FakeD1(options),
     ADMIN_TOKEN: "lunar-test-admin-token-0123456789",
     SESSION_SECRET: "lunar-test-session-secret-0123456789",
-    GITHUB_READ_TOKEN: "gh-read-test-token"
+    GITHUB_READ_TOKEN: "gh-read-test-token",
+    LUNAR_ENV: "production",
+    APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps"
   };
 }
 
@@ -609,6 +614,46 @@ test("file deletion is blocked while a package is linked to a published app", as
       method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
     }), env);
     assert.equal(response.status, 409);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("file deletion is blocked when a published manifest references an asset with a missing app_id", async () => {
+  const manifest = { packages: { windows: {}, rpm: { assetId: 90 } } };
+  const env = createEnv({
+    fileRows: [{ id: "file-legacy", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 90, app_id: null, file_kind: "package" }],
+    catalogApps: [{ manifest_json: JSON.stringify(manifest) }]
+  });
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("Published package must not be deleted."); };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/file-legacy", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
+    }), env);
+    assert.equal(response.status, 409);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("file deletion cannot cross from staging into the production GitHub repository", async () => {
+  const env = createEnv({
+    fileRows: [{ id: "file-cross-env", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 91, app_id: null, file_kind: "image" }]
+  });
+  env.LUNAR_ENV = "staging";
+  env.APPS_REPOSITORY = "mazrouiradhwen12-art/lunar-apps-staging";
+  env.GITHUB_TOKEN = "github-staging-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("Cross-environment deletion must be blocked."); };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/file-cross-env", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
+    }), env);
+    assert.equal(response.status, 403);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
