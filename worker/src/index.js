@@ -503,15 +503,15 @@ async function handleApi(request, env) {
     const repo = GH_OWNER + "/" + GH_REPO;
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
 
+    const maxBytes = 75 * 1024 * 1024;
+    const requestLength = Number(request.headers.get("Content-Length") || 0);
+    if (requestLength > maxBytes + 1024 * 1024) return json({ error: "Il caricamento supera il limite di 75 MB." }, 413);
     let form;
     try { form = await request.formData(); }
     catch { return json({ error: "Modulo di caricamento non valido." }, 400); }
     const file = form.get("file");
     const tag = safeText(form.get("tag"), 90);
     const fileName = safeText(form.get("name") || file?.name, 180);
-    const maxBytes = 75 * 1024 * 1024;
-    const requestLength = Number(request.headers.get("Content-Length") || 0);
-    if (requestLength > maxBytes + 1024 * 1024) return json({ error: "Il caricamento supera il limite di 75 MB." }, 413);
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
       return json({ error: "Inserisci il tag di una release GitHub esistente, ad esempio v1.0.0." }, 400);
     }

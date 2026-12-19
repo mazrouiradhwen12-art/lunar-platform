@@ -445,7 +445,7 @@ test("admin package upload obtains SHA-256 only from the GitHub release asset di
 test("package upload enforces the 75 MB cap and streams the File body", async () => {
   const source = await (await import("node:fs/promises")).readFile(new URL("../src/index.js", import.meta.url), "utf8");
   assert.ok(source.includes("const maxBytes = 75 * 1024 * 1024;"));
-  assert.ok(source.includes("requestLength > maxBytes + 1024 * 1024"));
+  assert.ok(source.indexOf("requestLength > maxBytes + 1024 * 1024") < source.indexOf("request.formData()"), "Content-Length must be checked before multipart parsing.");
   assert.ok(source.includes("body: file.stream()"));
   assert.ok(!source.includes("const bytes = await file.arrayBuffer()"));
 });
