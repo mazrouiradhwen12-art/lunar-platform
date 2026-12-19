@@ -294,5 +294,5 @@ test("admin package upload rejects files outside EXE and RPM formats", async () 
     body: form
   }), env);
   assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /EXE o RPM/i);
+  assert.match((await response.json()).error, /estensioni? \.exe o \.rpm/i);
 });
