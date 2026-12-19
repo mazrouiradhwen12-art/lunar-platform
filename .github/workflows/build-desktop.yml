@@ -7,6 +7,7 @@ on:
     tags: [ "v*" ]
     paths:
       - "desktop/**"
+      - "desktop.Tests/**"
       - "installer/**"
       - "worker/**"
       - "website/**"
@@ -15,6 +16,7 @@ on:
     branches: [ "main", "rebuild/lunar-platform-v2" ]
     paths:
       - "desktop/**"
+      - "desktop.Tests/**"
       - "installer/**"
       - "worker/**"
       - "website/**"
