@@ -809,10 +809,19 @@ async function handleApi(request, env) {
     if (uploaded.status === 422) return json({ error: "GitHub ha rifiutato il file. Riprova con un altro nome." }, 409);
     if (!uploaded.ok) return json({ error: "GitHub non ha accettato l'immagine.", status: uploaded.status }, 502);
     const asset = await uploaded.json();
+    const assetSize = Number(asset.size || size);
+    if (!Number.isSafeInteger(assetSize) || assetSize !== size) {
+      let removed = false;
+      try {
+        const deleted = await fetch(apiBase + "/releases/assets/" + Number(asset.id), { method: "DELETE", headers });
+        removed = deleted.status === 204 || deleted.status === 404;
+      } catch {}
+      return json({ error: removed ? "Dimensione immagine non corrispondente: asset eliminato." : "Dimensione immagine non corrispondente; asset da riconciliare.", reconciliation: !removed }, 422);
+    }
     const fileId = crypto.randomUUID();
     try {
       await env.DB.prepare("INSERT INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, NULL, NULL, 'active')")
-        .bind(fileId, repository, release.tag_name, Number(asset.id), asset.name || storedName, acceptedMime, Number(asset.size || size)).run();
+        .bind(fileId, repository, release.tag_name, Number(asset.id), asset.name || storedName, acceptedMime, assetSize).run();
     } catch (error) {
       let removed = false;
       try {
