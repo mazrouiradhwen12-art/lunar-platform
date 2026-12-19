@@ -139,7 +139,20 @@ wine --version</code></pre><p class="guide-links"><a href="https://packages.fedo
               <div class="editor-actions"><button type="button" class="button button-outline" id="cancelEdit">Annulla</button><button type="submit" class="button button-green">Salva applicazione</button></div><p class="form-message" id="editorMessage" role="status"></p>
             </form>
           </section>
-          <section class="admin-panel" id="adminReleases"><div class="admin-panel-head"><div><h2>Release GitHub</h2><p>Associa i file già caricati nelle release al catalogo Lunar.</p></div><button class="button button-outline" id="loadReleases">Aggiorna elenco</button></div><div id="releaseList" class="release-list"></div></section>
+          <section class="admin-panel" id="adminReleases">
+             <div class="admin-panel-head"><div><h2>Release GitHub</h2><p>Carica EXE/RPM nelle release e associa i pacchetti al catalogo Lunar.</p></div><button class="button button-outline" id="loadReleases">Aggiorna elenco</button></div>
+             <form id="releaseUploadForm" class="editor-section">
+               <h3>Carica un pacchetto in una release esistente</h3>
+               <p class="body-copy">Il file viene inviato dal Worker a GitHub. Il token di scrittura non viene mai esposto nel browser. Limite per file: 75 MB.</p>
+               <div class="form-grid">
+                 <label>Tag release GitHub *<input name="tag" required maxlength="90" placeholder="es. v2.0.0"></label>
+                 <label>Pacchetto EXE o RPM *<input name="file" type="file" accept=".exe,.rpm" required></label>
+               </div>
+               <div class="editor-actions"><button class="button button-green" type="submit">Carica su GitHub</button></div>
+               <p class="form-message" id="uploadMessage" role="status" aria-live="polite"></p>
+             </form>
+             <div id="releaseList" class="release-list"></div>
+           </section>
         </div>
       </div>
     </section>
