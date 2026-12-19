@@ -51,6 +51,23 @@ function withFetch(handler) {
 
 const env = { GITHUB_READ_TOKEN: "test-only-read-token" };
 
+test("public GitHub release metadata is readable without a GitHub secret", async () => {
+  const restoreFetch = withFetch(async (input, init = {}) => {
+    const url = new URL(String(input));
+    assert.equal(new Headers(init.headers).get("Authorization"), null);
+    if (url.pathname.endsWith("/releases/latest")) return Response.json(latestRelease());
+    throw new Error("Unexpected request: " + url.href);
+  });
+  try {
+    const response = await lunarMetadata(new Request("https://lunar.example/api/downloads/lunar"), {});
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.windows.name, "Lunar-Setup.exe");
+    assert.equal(data.windows.sha256, digest);
+  } finally {
+    restoreFetch();
+  }
+});
 test("release proxy rejects redirect targets outside the fixed host allowlist", async () => {
   const calls = [];
   const restoreFetch = withFetch(async (input) => {

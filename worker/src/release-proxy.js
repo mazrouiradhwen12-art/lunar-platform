@@ -16,8 +16,9 @@ function githubHeaders(env, accept = "application/vnd.github+json") {
     "X-GitHub-Api-Version": "2022-11-28"
   });
   const token = env.GITHUB_READ_TOKEN || env.GITHUB_TOKEN;
-  if (!token) throw Object.assign(new Error("Secret GitHub read token non configurato."), { status: 503 });
-  headers.set("Authorization", "Bearer " + token);
+  // The Lunar repository is public; unauthenticated reads work without storing a read token.
+  // A server-side token may be supplied for a higher GitHub API rate limit.
+  if (token) headers.set("Authorization", "Bearer " + token);
   return headers;
 }
 
