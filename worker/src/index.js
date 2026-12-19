@@ -391,13 +391,72 @@ async function replayBodyAfterMagic(request, prefixLength = 4) {
   });
   return { magic, body };
 }
+
+function readDeclaredUploadSize(request, minBytes, maxBytes) {
+  const raw = request.headers.get("Content-Length");
+  if (raw === null) return { size: null, error: "" };
+  if (!/^\d+$/.test(raw)) return { size: null, error: "Header Content-Length non valido." };
+  const size = Number(raw);
+  if (!Number.isSafeInteger(size) || size < minBytes || size > maxBytes) {
+    return { size: null, error: "La dimensione dichiarata non rientra nei limiti consentiti." };
+  }
+  return { size, error: "" };
+}
+
+function hexDigest(buffer) {
+  return [...new Uint8Array(buffer)].map(value => value.toString(16).padStart(2, "0")).join("");
+}
+
+function limitAndDigestUpload(body, maxBytes, declaredSize) {
+  const digestStream = new crypto.DigestStream("SHA-256");
+  const digestWriter = digestStream.getWriter();
+  let receivedBytes = 0;
+  let failure = null;
+  const sha256 = digestStream.digest.then(hexDigest);
+  // A downstream cancellation can reject the digest before the upload handler awaits it.
+  sha256.catch(() => {});
+
+  const limitedBody = body.pipeThrough(new TransformStream({
+    async transform(chunk, controller) {
+      const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+      receivedBytes += bytes.byteLength;
+      if (receivedBytes > maxBytes) {
+        failure = new Error("UPLOAD_TOO_LARGE");
+        await digestWriter.abort(failure).catch(() => {});
+        throw failure;
+      }
+      await digestWriter.write(bytes);
+      controller.enqueue(bytes);
+    },
+    async flush() {
+      if (declaredSize !== null && receivedBytes !== declaredSize) {
+        failure = new Error("UPLOAD_SIZE_MISMATCH");
+        await digestWriter.abort(failure).catch(() => {});
+        throw failure;
+      }
+      await digestWriter.close();
+    }
+  }));
+
+  return {
+    body: limitedBody,
+    sha256,
+    get size() { return receivedBytes; },
+    get failure() { return failure; }
+  };
+}
+
 function appRepositoryForUpload(env) {
-  const repository = String(env.APPS_REPOSITORY || "");
-  const expected = env.LUNAR_ENV === "staging"
+  const environment = String(env.LUNAR_ENV || "production");
+  if (environment !== "production" && environment !== "staging") {
+    throw new Error("Ambiente Lunar non riconosciuto.");
+  }
+  const expected = environment === "staging"
     ? "mazrouiradhwen12-art/lunar-apps-staging"
     : "mazrouiradhwen12-art/lunar-apps";
-  if (repository !== expected || repository === "mazrouiradhwen12-art/lunar-platform") {
-    throw new Error("Repository applicazioni non autorizzato per questo ambiente.");
+  const repository = String(env.APPS_REPOSITORY || "");
+  if (repository !== expected) {
+    throw new Error("Repository GitHub non corrispondente all'ambiente Lunar.");
   }
   return repository;
 }
@@ -410,18 +469,14 @@ async function uploadPackage(request, env) {
   const appId = safeText(request.headers.get("X-Lunar-App-Id"), 90);
   const platform = safeText(request.headers.get("X-Lunar-Platform"), 10);
   const fileName = safeText(request.headers.get("X-Lunar-File-Name"), 180);
-  const expectedSha = safeText(request.headers.get("X-Lunar-SHA256"), 64).toLowerCase();
-  const size = Number(request.headers.get("X-Lunar-File-Size") || request.headers.get("Content-Length") || 0);
   const isExe = platform === "windows" && /\.exe$/i.test(fileName);
   const isRpm = platform === "rpm" && /\.rpm$/i.test(fileName);
   if (!/^[a-z0-9-]{1,90}$/.test(appId) || (!isExe && !isRpm)
-    || !/^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(fileName)
-    || !/^[a-f0-9]{64}$/.test(expectedSha)) {
-    return json({ error: "Metadati upload non validi: controlla app, piattaforma, nome file e SHA-256." }, 400);
+    || !/^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(fileName)) {
+    return json({ error: "Metadati upload non validi: controlla app, piattaforma e nome file." }, 400);
   }
-  if (!Number.isSafeInteger(size) || size < 4 || size > 75 * 1024 * 1024) {
-    return json({ error: "Il file deve avere dimensione compresa tra 4 byte e 75 MB." }, 413);
-  }
+  const declared = readDeclaredUploadSize(request, 4, 75 * 1024 * 1024);
+  if (declared.error) return json({ error: declared.error }, 413);
   const appRow = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ?").bind(appId).first();
   if (!appRow) return json({ error: "Salva prima l'applicazione come bozza, poi carica il pacchetto." }, 404);
   let manifest;
@@ -440,6 +495,7 @@ async function uploadPackage(request, env) {
     return json({ error: isExe ? "Firma EXE MZ non valida." : "Firma RPM ED AB EE DB non valida." }, 400);
   }
 
+  const uploadStream = limitAndDigestUpload(replay.body, 75 * 1024 * 1024, declared.size);
   const safeVersion = String(manifest.version || "").replace(/[^A-Za-z0-9._-]/g, "-");
   const tag = "app-" + appId + "-v" + safeVersion;
   if (!isSemver(manifest.version) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
@@ -482,14 +538,26 @@ async function uploadPackage(request, env) {
     return json({ error: "URL upload GitHub non valido." }, 502);
   }
   uploadUrl.searchParams.set("name", fileName);
-  const uploadResponse = await fetch(uploadUrl.toString(), {
-    method: "POST",
-    headers: { ...githubHeaders, "Content-Type": "application/octet-stream" },
-    body: replay.body
-  });
+  let uploadResponse;
+  try {
+    uploadResponse = await fetch(uploadUrl.toString(), {
+      method: "POST",
+      headers: { ...githubHeaders, "Content-Type": "application/octet-stream" },
+      body: uploadStream.body
+    });
+  } catch {
+    const reason = uploadStream.failure?.message;
+    if (reason === "UPLOAD_TOO_LARGE") return json({ error: "Il file supera il limite massimo di 75 MB." }, 413);
+    if (reason === "UPLOAD_SIZE_MISMATCH") return json({ error: "I byte ricevuti non corrispondono al Content-Length dichiarato." }, 422);
+    return json({ error: "Trasferimento verso GitHub interrotto. Riprova il caricamento." }, 502);
+  }
   if (uploadResponse.status === 422) return json({ error: "La release contiene già un file con questo nome. Aggiorna la versione dell'app o rimuovi l'asset precedente." }, 409);
   if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato il pacchetto.", status: uploadResponse.status }, 502);
   const asset = await uploadResponse.json();
+  let computedSha;
+  try { computedSha = await uploadStream.sha256; }
+  catch { return json({ error: "Non è stato possibile completare il calcolo SHA-256 del file." }, 422); }
+  const uploadedSize = uploadStream.size;
   let actualSha = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(actualSha)) {
     const refreshed = await fetch(releaseUrl, { headers: githubHeaders });
@@ -506,24 +574,24 @@ async function uploadPackage(request, env) {
   };
   const recordReconciliation = async reason => {
     await env.DB.prepare("INSERT OR REPLACE INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, reconciliation_error) VALUES (?, ?, ?, ?, ?, ?, 'package', ?, ?, ?, ?, 'reconciliation', ?)")
-      .bind(crypto.randomUUID(), repository, tag, Number(asset.id), fileName, isExe ? "application/vnd.microsoft.portable-executable" : "application/x-rpm", platform, Number(asset.size || size), /^[a-f0-9]{64}$/.test(actualSha) ? actualSha : expectedSha, appId, reason).run();
+      .bind(crypto.randomUUID(), repository, tag, Number(asset.id), fileName, isExe ? "application/vnd.microsoft.portable-executable" : "application/x-rpm", platform, Number(asset.size ?? uploadedSize), /^[a-f0-9]{64}$/.test(actualSha) ? actualSha : computedSha, appId, reason).run();
   };
-  if (!/^[a-f0-9]{64}$/.test(actualSha) || actualSha !== expectedSha) {
+  if (!/^[a-f0-9]{64}$/.test(actualSha) || actualSha !== computedSha) {
     let removed = false;
     try { removed = await cleanup(); } catch {}
     if (!removed) {
-      try { await recordReconciliation("Checksum browser/GitHub non corrispondente; eliminazione GitHub non riuscita."); } catch {}
+      try { await recordReconciliation("Checksum SHA-256 Worker/GitHub non corrispondente; eliminazione GitHub non riuscita."); } catch {}
     }
     return json({ error: removed
       ? "Checksum SHA-256 non corrispondente: asset eliminato da GitHub."
       : "Checksum non corrispondente e asset non eliminato. È stato segnalato per riconciliazione.", reconciliation: !removed }, 422);
   }
 
-  const assetSize = Number(asset.size || size);
-  if (!Number.isSafeInteger(assetSize) || assetSize !== size) {
+  const assetSize = Number(asset.size);
+  if (!Number.isSafeInteger(assetSize) || assetSize !== uploadedSize) {
     let removed = false;
     try { removed = await cleanup(); } catch {}
-    if (!removed) { try { await recordReconciliation("Dimensione file browser/GitHub non corrispondente; eliminazione GitHub non riuscita."); } catch {} }
+    if (!removed) { try { await recordReconciliation("Dimensione file ricevuta/registrata da GitHub non corrispondente; eliminazione GitHub non riuscita."); } catch {} }
     return json({ error: removed ? "Dimensione del file non corrispondente: asset eliminato da GitHub." : "Dimensione non corrispondente e asset non eliminato; richiede riconciliazione.", reconciliation: !removed }, 422);
   }
   const fileId = crypto.randomUUID();
@@ -761,7 +829,7 @@ async function handleApi(request, env) {
     const fileName = safeText(request.headers.get("X-Lunar-File-Name"), 180);
     const tag = safeText(request.headers.get("X-Lunar-Release-Tag") || "lunar-media", 90);
     const contentType = safeText(request.headers.get("Content-Type"), 80).toLowerCase();
-    const size = Number(request.headers.get("Content-Length") || 0);
+    const declared = readDeclaredUploadSize(request, 12, 10 * 1024 * 1024);
     const extension = fileName.match(/\.([A-Za-z0-9]+)$/)?.[1]?.toLowerCase() || "";
     const mimeByExtension = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
     const acceptedMime = mimeByExtension[extension];
@@ -769,9 +837,7 @@ async function handleApi(request, env) {
       || !/^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(fileName)) {
       return json({ error: "Metadati immagine non validi. Usa PNG, JPG, WEBP o GIF." }, 400);
     }
-    if (!Number.isSafeInteger(size) || size < 12 || size > 10 * 1024 * 1024) {
-      return json({ error: "Ogni immagine deve pesare da 12 byte a 10 MB." }, 413);
-    }
+    if (declared.error) return json({ error: declared.error + " Le immagini possono pesare al massimo 10 MB." }, 413);
     let replay;
     try { replay = await replayBodyAfterMagic(request, 12); }
     catch (error) { return json({ error: error.message }, 400); }
@@ -785,6 +851,7 @@ async function handleApi(request, env) {
       await replay.body.cancel();
       return json({ error: "Il contenuto non corrisponde al formato immagine dichiarato." }, 400);
     }
+    const uploadStream = limitAndDigestUpload(replay.body, 10 * 1024 * 1024, declared.size);
     const safeOriginal = fileName.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
       .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || ("image." + extension);
     const storedName = crypto.randomUUID() + "-" + safeOriginal;
@@ -812,39 +879,77 @@ async function handleApi(request, env) {
       return json({ error: "URL upload GitHub non valido." }, 502);
     }
     uploadUrl.searchParams.set("name", storedName);
-    const uploaded = await fetch(uploadUrl.toString(), { method: "POST", headers: { ...headers, "Content-Type": acceptedMime }, body: replay.body });
+    let uploaded;
+    try {
+      uploaded = await fetch(uploadUrl.toString(), {
+        method: "POST",
+        headers: { ...headers, "Content-Type": acceptedMime },
+        body: uploadStream.body
+      });
+    } catch {
+      const reason = uploadStream.failure?.message;
+      if (reason === "UPLOAD_TOO_LARGE") return json({ error: "L'immagine supera il limite massimo di 10 MB." }, 413);
+      if (reason === "UPLOAD_SIZE_MISMATCH") return json({ error: "I byte ricevuti non corrispondono al Content-Length dichiarato." }, 422);
+      return json({ error: "Trasferimento dell'immagine verso GitHub interrotto. Riprova." }, 502);
+    }
     if (uploaded.status === 422) return json({ error: "GitHub ha rifiutato il file. Riprova con un altro nome." }, 409);
     if (!uploaded.ok) return json({ error: "GitHub non ha accettato l'immagine.", status: uploaded.status }, 502);
     const asset = await uploaded.json();
-    const assetSize = Number(asset.size || size);
-    if (!Number.isSafeInteger(assetSize) || assetSize !== size) {
-      let removed = false;
-      try {
-        const deleted = await fetch(apiBase + "/releases/assets/" + Number(asset.id), { method: "DELETE", headers });
-        removed = deleted.status === 204 || deleted.status === 404;
-      } catch {}
-      return json({ error: removed ? "Dimensione immagine non corrispondente: asset eliminato." : "Dimensione immagine non corrispondente; asset da riconciliare.", reconciliation: !removed }, 422);
+    let computedSha;
+    try { computedSha = await uploadStream.sha256; }
+    catch { return json({ error: "Non è stato possibile completare il calcolo SHA-256 dell'immagine." }, 422); }
+    const receivedSize = uploadStream.size;
+    const assetSize = Number(asset.size);
+    const assetId = Number(asset.id);
+    if (!Number.isSafeInteger(assetId) || assetId < 1) {
+      return json({ error: "GitHub non ha restituito un ID valido per l'immagine caricata." }, 502);
     }
-    const fileId = crypto.randomUUID();
-    try {
-      await env.DB.prepare("INSERT INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, NULL, NULL, 'active')")
-        .bind(fileId, repository, release.tag_name, Number(asset.id), asset.name || storedName, acceptedMime, assetSize).run();
-    } catch (error) {
+    const recordImageReconciliation = async reason => {
+      await env.DB.prepare("INSERT OR REPLACE INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, reconciliation_error) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, ?, NULL, 'reconciliation', ?)")
+        .bind(crypto.randomUUID(), repository, release.tag_name, assetId, asset.name || storedName, acceptedMime, receivedSize, computedSha, reason).run();
+    };
+    const githubDigest = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
+    const digestMismatch = /^[a-f0-9]{64}$/.test(githubDigest) && githubDigest !== computedSha;
+    if (!Number.isSafeInteger(assetSize) || assetSize !== receivedSize || digestMismatch) {
       let removed = false;
       try {
-        const deleted = await fetch(apiBase + "/releases/assets/" + Number(asset.id), { method: "DELETE", headers });
+        const deleted = await fetch(apiBase + "/releases/assets/" + assetId, { method: "DELETE", headers });
         removed = deleted.status === 204 || deleted.status === 404;
       } catch {}
       if (!removed) {
         try {
-          await env.DB.prepare("INSERT OR REPLACE INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, reconciliation_error) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, NULL, NULL, 'reconciliation', ?)")
-            .bind(fileId, repository, release.tag_name, Number(asset.id), asset.name || storedName, acceptedMime, Number(asset.size || size), "D1 non ha registrato l'immagine dopo l'upload GitHub.").run();
+          await recordImageReconciliation(digestMismatch
+            ? "Checksum SHA-256 immagine Worker/GitHub non corrispondente; eliminazione GitHub non riuscita."
+            : "Dimensione immagine ricevuta/registrata da GitHub non corrispondente; eliminazione GitHub non riuscita.");
+        } catch {}
+      }
+      return json({
+        error: removed
+          ? (digestMismatch ? "Checksum immagine non corrispondente: asset eliminato." : "Dimensione immagine non corrispondente: asset eliminato.")
+          : "Immagine non verificata e asset non eliminato; registrata per riconciliazione.",
+        reconciliation: !removed
+      }, 422);
+    }
+    const fileId = crypto.randomUUID();
+    try {
+      await env.DB.prepare("INSERT INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, ?, NULL, 'active')")
+        .bind(fileId, repository, release.tag_name, assetId, asset.name || storedName, acceptedMime, receivedSize, computedSha).run();
+    } catch (error) {
+      let removed = false;
+      try {
+        const deleted = await fetch(apiBase + "/releases/assets/" + assetId, { method: "DELETE", headers });
+        removed = deleted.status === 204 || deleted.status === 404;
+      } catch {}
+      if (!removed) {
+        try {
+          await env.DB.prepare("INSERT OR REPLACE INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, reconciliation_error) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, ?, NULL, 'reconciliation', ?)")
+            .bind(fileId, repository, release.tag_name, assetId, asset.name || storedName, acceptedMime, receivedSize, computedSha, "D1 non ha registrato l'immagine dopo l'upload GitHub.").run();
         } catch {}
       }
       return json({ error: removed ? "D1 non ha salvato l'immagine: asset rimosso da GitHub." : "Immagine caricata ma non registrata; richiede riconciliazione.", reconciliation: !removed }, 503);
     }
     const assetUrl = new URL("/media/" + encodeURIComponent(release.tag_name) + "/" + encodeURIComponent(asset.name || storedName), new URL(request.url).origin).toString();
-    return json({ ok: true, release: { tag: release.tag_name, url: release.html_url }, asset: { id: Number(asset.id), name: asset.name || storedName, url: assetUrl, size: asset.size ?? size, contentType: asset.content_type || acceptedMime } });
+    return json({ ok: true, release: { tag: release.tag_name, url: release.html_url }, asset: { id: assetId, name: asset.name || storedName, url: assetUrl, size: receivedSize, sha256: computedSha, contentType: asset.content_type || acceptedMime } });
   }
   if (path === "/api/admin/github/releases" && request.method === "GET") {
     let repo;

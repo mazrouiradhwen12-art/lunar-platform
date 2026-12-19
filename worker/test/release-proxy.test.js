@@ -51,6 +51,22 @@ function withFetch(handler) {
 
 const env = { GITHUB_READ_TOKEN: "test-only-read-token", APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps" };
 
+test("application release reads cannot cross the configured Lunar environment", async () => {
+  for (const [LUNAR_ENV, APPS_REPOSITORY] of [
+    ["staging", "mazrouiradhwen12-art/lunar-apps"],
+    ["production", "mazrouiradhwen12-art/lunar-apps-staging"],
+    ["unknown", "mazrouiradhwen12-art/lunar-apps"]
+  ]) {
+    await assert.rejects(
+      () => releaseDownload(
+        new Request("https://lunar.example/download/apps/demo-app/rpm?sha256=" + digest),
+        { ...env, LUNAR_ENV, APPS_REPOSITORY }
+      ),
+      /ambiente Lunar/i
+    );
+  }
+});
+
 test("public GitHub release metadata is readable without a GitHub secret", async () => {
   const restoreFetch = withFetch(async (input, init = {}) => {
     const url = new URL(String(input));
@@ -363,7 +379,7 @@ test("download counts include full requests and byte-zero ranges but exclude res
     throw new Error("Unexpected request: " + url.href);
   };
   try {
-    for (const range of [null, "bytes=20-29", "bytes=0-9"]) {
+    for (const range of [null, "bytes=20-29", "bytes=0-9", "bytes=0-0"]) {
       const waits = [];
       const response = await releaseDownload(
         new Request("https://lunar.example/download/apps/demo/rpm?sha256=" + digestValue, {
@@ -376,7 +392,7 @@ test("download counts include full requests and byte-zero ranges but exclude res
       await response.text();
       await Promise.all(waits);
     }
-    assert.equal(updates.length, 2, "Only the full download and the range starting at byte zero should be counted.");
+    assert.equal(updates.length, 2, "Only the full download and a meaningful range starting at byte zero should be counted.");
     assert.ok(updates.every(update => update.sql.includes("download_count=download_count+1")));
     assert.deepEqual(updates.map(update => update.values), [
       ["mazrouiradhwen12-art/lunar-apps", 44],

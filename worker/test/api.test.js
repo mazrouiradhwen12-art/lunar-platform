@@ -1,6 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash, webcrypto } from "node:crypto";
 import worker from "../src/index.js";
+
+globalThis.crypto ??= webcrypto;
+if (typeof globalThis.crypto.DigestStream !== "function") {
+  class NodeDigestStream extends WritableStream {
+    constructor(algorithm) {
+      let resolveDigest;
+      let rejectDigest;
+      const digest = new Promise((resolve, reject) => {
+        resolveDigest = resolve;
+        rejectDigest = reject;
+      });
+      const hash = createHash(String(algorithm).toLowerCase().replace("-", ""));
+      super({
+        write(chunk) { hash.update(Buffer.from(chunk)); },
+        close() {
+          const result = hash.digest();
+          resolveDigest(result.buffer.slice(result.byteOffset, result.byteOffset + result.byteLength));
+        },
+        abort(reason) { rejectDigest(reason); }
+      });
+      this.digest = digest;
+    }
+  }
+  Object.defineProperty(globalThis.crypto, "DigestStream", { configurable: true, value: NodeDigestStream });
+}
 
 class FakeD1 {
   constructor({ fail = false, existingIds = [], catalogApps = [], appRows = [], fileRows = [] } = {}) {
@@ -329,12 +355,11 @@ function rawPackageRequest(cookie, bytes, overrides = {}) {
     "X-Lunar-App-Id": "demo-app",
     "X-Lunar-Platform": "rpm",
     "X-Lunar-File-Name": "demo.rpm",
-    "X-Lunar-SHA256": "a".repeat(64),
     ...overrides
   };
   return new Request("https://lunar.example/api/admin/github/upload", { method: "POST", headers, body: bytes });
 }
-function mockPackageGitHub(expectedRepository, digest = "a".repeat(64), deleteStatus = 204) {
+function mockPackageGitHub(expectedRepository, digestOverride = "", deleteStatus = 204) {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
@@ -351,8 +376,10 @@ function mockPackageGitHub(expectedRepository, digest = "a".repeat(64), deleteSt
     }
     if (url.startsWith("https://uploads.github.com/")) {
       assert.ok(init.body instanceof ReadableStream, "GitHub must receive a raw streaming request body.");
+      const bytes = new Uint8Array(await new Response(init.body).arrayBuffer());
+      const digest = digestOverride || createHash("sha256").update(bytes).digest("hex");
       return Response.json({
-        id: 777, name: "demo.rpm", size: 8, digest: "sha256:" + digest,
+        id: 777, name: "demo.rpm", size: bytes.byteLength, digest: "sha256:" + digest,
         content_type: "application/x-rpm"
       });
     }
@@ -372,7 +399,10 @@ test("package uploads use the environment-specific apps repository, create a pre
     const mock = mockPackageGitHub(repository);
     try {
       const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
-      const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
+      const request = rawPackageRequest(cookie, bytes);
+      assert.equal(request.headers.get("X-Lunar-SHA256"), null);
+      assert.equal(request.headers.get("X-Lunar-File-Size"), null);
+      const response = await worker.fetch(request, env);
       assert.equal(response.status, 200);
       const data = await response.json();
       assert.equal(data.asset.releaseTag, "app-demo-app-v1.2.3");
@@ -392,6 +422,28 @@ test("package upload requires the environment write token and an approved app re
   const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
   const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
   assert.equal(response.status, 503);
+});
+
+test("package upload rejects a repository that belongs to a different or unknown environment", async () => {
+  for (const [environment, repository] of [
+    ["staging", "mazrouiradhwen12-art/lunar-apps"],
+    ["production", "mazrouiradhwen12-art/lunar-apps-staging"],
+    ["preview", "mazrouiradhwen12-art/lunar-apps"]
+  ]) {
+    const env = appUploadEnv();
+    env.LUNAR_ENV = environment;
+    env.APPS_REPOSITORY = repository;
+    const cookie = await login(env);
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; throw new Error("GitHub must not be contacted."); };
+    try {
+      const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+      const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
+      assert.equal(response.status, 503);
+      assert.equal(calls, 0);
+    } finally { globalThis.fetch = originalFetch; }
+  }
 });
 
 test("package upload rejects invalid magic bytes before contacting GitHub", async () => {
@@ -443,7 +495,12 @@ test("raw image upload validates raster magic bytes and registers the asset in D
     });
     if (url.startsWith("https://uploads.github.com/")) {
       assert.ok(init.body instanceof ReadableStream);
-      return Response.json({ id: 888, name: "image.png", size: 12, content_type: "image/png" });
+      const bytes = new Uint8Array(await new Response(init.body).arrayBuffer());
+      return Response.json({
+        id: 888, name: "image.png", size: bytes.byteLength,
+        digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+        content_type: "image/png"
+      });
     }
     throw new Error("Unexpected GitHub URL: " + url);
   };
@@ -460,7 +517,47 @@ test("raw image upload validates raster magic bytes and registers the asset in D
     assert.equal(response.status, 200);
     const data = await response.json();
     assert.match(data.asset.url, /\/media\/lunar-media\//);
-    assert.ok(env.DB.executed.some(entry => entry.sql.includes("'image'")), "Image metadata must be stored in D1.");
+    const imageInsert = env.DB.executed.find(entry => entry.sql.includes("'image'") && entry.sql.startsWith("INSERT INTO lunar_files"));
+    assert.ok(imageInsert, "Image metadata must be stored in D1.");
+    assert.match(String(imageInsert.values[7]), /^[a-f0-9]{64}$/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("image size mismatch with failed GitHub deletion is persisted for reconciliation", async () => {
+  const env = appUploadEnv();
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith("/releases/tags/lunar-media")) return new Response("{}", { status: 404 });
+    if (url.endsWith("/releases") && init.method === "POST") return Response.json({
+      tag_name: "lunar-media",
+      html_url: "https://github.com/" + env.APPS_REPOSITORY + "/releases/tag/lunar-media",
+      upload_url: "https://uploads.github.com/repos/" + env.APPS_REPOSITORY + "/releases/456/assets{?name,label}"
+    });
+    if (url.startsWith("https://uploads.github.com/")) {
+      const bytes = new Uint8Array(await new Response(init.body).arrayBuffer());
+      return Response.json({ id: 889, name: "image.png", size: bytes.byteLength + 1, content_type: "image/png" });
+    }
+    if (url.endsWith("/releases/assets/889") && init.method === "DELETE") return new Response(null, { status: 500 });
+    throw new Error("Unexpected GitHub URL: " + url);
+  };
+  try {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 0]);
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
+      method: "POST",
+      headers: {
+        Origin: "https://lunar.example", Cookie: cookie, "Content-Type": "image/png",
+        "Content-Length": "12", "X-Lunar-File-Name": "image.png", "X-Lunar-Release-Tag": "lunar-media"
+      },
+      body: bytes
+    }), env);
+    assert.equal(response.status, 422);
+    assert.equal((await response.json()).reconciliation, true);
+    const row = env.DB.executed.find(entry => entry.sql.includes("'reconciliation'") && entry.sql.includes("'image'"));
+    assert.ok(row, "The orphaned GitHub image must remain visible in D1.");
+    assert.equal(row.values[3], 889);
+    assert.match(String(row.values[7]), /^[a-f0-9]{64}$/);
   } finally { globalThis.fetch = originalFetch; }
 });
 

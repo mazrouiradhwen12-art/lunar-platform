@@ -3,11 +3,21 @@ const REPO = "lunar-platform";
 const DEFAULT_REPOSITORY = OWNER + "/" + REPO;
 
 function repositoryFor(env, kind = "lunar") {
-  const value = kind === "apps" ? String(env.APPS_REPOSITORY || "") : String(env.GITHUB_REPOSITORY || DEFAULT_REPOSITORY);
-  const allowed = kind === "apps"
-    ? ["mazrouiradhwen12-art/lunar-apps", "mazrouiradhwen12-art/lunar-apps-staging"]
-    : [DEFAULT_REPOSITORY];
-  if (!allowed.includes(value)) throw new Error("Repository GitHub non autorizzato per questo ambiente.");
+  if (kind === "apps") {
+    const environment = String(env.LUNAR_ENV || "production");
+    if (environment !== "production" && environment !== "staging") {
+      throw new Error("Ambiente Lunar non riconosciuto.");
+    }
+    const expected = environment === "staging"
+      ? "mazrouiradhwen12-art/lunar-apps-staging"
+      : "mazrouiradhwen12-art/lunar-apps";
+    if (String(env.APPS_REPOSITORY || "") !== expected) {
+      throw new Error("Repository GitHub non corrispondente all'ambiente Lunar.");
+    }
+    return expected;
+  }
+  const value = String(env.GITHUB_REPOSITORY || DEFAULT_REPOSITORY);
+  if (value !== DEFAULT_REPOSITORY) throw new Error("Repository GitHub Lunar non autorizzato.");
   return value;
 }
 function apiFor(repository) { return "https://api.github.com/repos/" + repository; }
@@ -234,7 +244,9 @@ async function streamReleaseAsset(request, env, asset, digest, context, isImage 
 
   // Count one download only for a complete request or a range beginning at byte zero.
   if (!isImage && request.method === "GET" && env.DB
-    && (!range || /^bytes=0(?:-|$)/i.test(range.trim())) && context?.waitUntil) {
+    && (upstream.status === 200 || upstream.status === 206)
+    && (!range || (/^bytes=0-(?:\d+)?$/i.test(range.trim()) && !/^bytes=0-0$/i.test(range.trim())))
+    && context?.waitUntil) {
     const update = env.DB.prepare(
       "UPDATE lunar_files SET download_count=download_count+1, last_downloaded_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE github_repository=? AND github_asset_id=? AND status='active'"
     ).bind(repository, Number(asset.id)).run().catch(() => {});

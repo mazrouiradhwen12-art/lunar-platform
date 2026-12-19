@@ -80,7 +80,7 @@ jobs:
           assert.ok(html.includes("<h2>Wine</h2>"));
           assert.ok(app.includes("showReleaseStatus"));
           assert.ok(app.includes("function uploadPackageFile(file, platform, input)"), "Package upload must be attached to the app editor");
-          assert.ok(app.includes("crypto.subtle.digest"), "Browser must calculate the expected SHA-256 before upload");
+          assert.ok(!app.includes("file.arrayBuffer()") && !app.includes("crypto.subtle.digest"), "Browser upload must not buffer packages to calculate SHA-256");
           assert.ok(app.includes("xhr.upload.onprogress"), "Package upload must report real progress");
           assert.ok(html.includes('data-package-upload="windows"') && html.includes('data-package-upload="rpm"'), "Per-app package file inputs are required");
           assert.ok(html.includes('id="fileDashboardList"') && html.includes('id="loadFiles"'), "Admin file dashboard is required");
@@ -91,7 +91,8 @@ jobs:
           assert.ok(worker.includes("/api/admin/github/image"));
           assert.ok(!worker.includes("request.formData()") && !worker.includes("file.arrayBuffer()"), "Worker uploads must use raw streams, not multipart or full-file buffering");
           assert.ok(worker.includes("APPS_REPOSITORY") && worker.includes("lunar_files"), "Environment-specific app repository and D1 file registry are required");
-          assert.ok(worker.includes("X-Lunar-SHA256") && worker.includes("replayBodyAfterMagic"), "Raw upload integrity and magic-byte validation are required");
+          assert.ok(worker.includes("new crypto.DigestStream") && worker.includes("limitAndDigestUpload"), "Worker must hash and size-limit the real upload stream");
+          assert.ok(worker.includes("replayBodyAfterMagic"), "Magic-byte validation is required");
           console.log("Website navigation, downloads, Wine card and admin upload routes OK");
           NODE
       - name: Verify Worker and desktop package metadata contract
@@ -204,6 +205,13 @@ jobs:
           assert.equal(staging.d1_databases[0].database_name, "lunar-staging-db");
           assert.notEqual(staging.d1_databases[0].database_id, production.d1_databases[0].database_id);
           assert.equal(staging.vars.LUNAR_ENV, "staging");
+          assert.equal(production.vars.LUNAR_ENV, "production");
+          for (const [environment, config] of [["production", production], ["staging", staging]]) {
+            const workerFirst = config.assets?.run_worker_first || [];
+            for (const route of ["/api/*", "/download/*", "/media/*"]) {
+              assert.ok(workerFirst.includes(route), environment + " must route " + route + " through the Worker first");
+            }
+          }
           assert.equal(production.vars.APPS_REPOSITORY, "mazrouiradhwen12-art/lunar-apps");
           assert.equal(staging.vars.APPS_REPOSITORY, "mazrouiradhwen12-art/lunar-apps-staging");
           assert.notEqual(staging.vars.APPS_REPOSITORY, production.vars.APPS_REPOSITORY);

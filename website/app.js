@@ -431,7 +431,6 @@
       xhr.setRequestHeader("Content-Type", file.type);
       xhr.setRequestHeader("X-Lunar-File-Name", file.name);
       xhr.setRequestHeader("X-Lunar-Release-Tag", tag);
-      xhr.setRequestHeader("X-Lunar-File-Size", String(file.size));
       xhr.upload.onprogress = event => {
         if (event.lengthComputable && onProgress) onProgress(Math.round(event.loaded / event.total * 100));
       };
@@ -594,20 +593,11 @@
       input.value = "";
       return;
     }
-    if (!crypto?.subtle?.digest) {
-      status.textContent = "Questo browser non supporta il calcolo SHA-256 sicuro.";
-      input.value = "";
-      return;
-    }
     input.disabled = true;
     const submit = $("#appEditor button[type=submit]");
     if (submit) submit.disabled = true;
     try {
-      status.textContent = "Calcolo SHA-256 del file…";
-      const bytes = await file.arrayBuffer();
-      const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
-        .map(value => value.toString(16).padStart(2, "0")).join("");
-      status.textContent = "Invio a GitHub… 0%";
+      status.textContent = "Invio sicuro al Worker… 0%";
       await new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open("POST", API + "/admin/github/upload");
@@ -616,8 +606,6 @@
         xhr.setRequestHeader("X-Lunar-App-Id", appId);
         xhr.setRequestHeader("X-Lunar-Platform", platform);
         xhr.setRequestHeader("X-Lunar-File-Name", file.name);
-        xhr.setRequestHeader("X-Lunar-SHA256", digest);
-        xhr.setRequestHeader("X-Lunar-File-Size", String(file.size));
         xhr.upload.onprogress = event => {
           if (event.lengthComputable) status.textContent = "Caricamento su GitHub… " + Math.round(event.loaded / event.total * 100) + "%";
         };
@@ -635,11 +623,11 @@
         setField(form, prefix + "Url", asset.url || "");
         setField(form, prefix + "File", asset.fileName || asset.name || file.name);
         setField(form, prefix + "Size", String(asset.size || file.size));
-        setField(form, prefix + "Sha", asset.sha256 || digest);
+        setField(form, prefix + "Sha", asset.sha256 || "");
         setField(form, prefix + "Release", result.release?.url || "");
         setField(form, prefix + "ReleaseTag", asset.releaseTag || "");
         setField(form, prefix + "AssetId", String(asset.id || ""));
-        status.textContent = "Caricato e verificato: " + file.name + " · SHA-256 corrispondente.";
+        status.textContent = "Caricato e verificato dal Worker: " + file.name + " · SHA-256 calcolato sul flusso e confrontato con GitHub.";
         await loadAdminApps();
         await loadFileDashboard();
         toast("Pacchetto caricato e associato all'app.");
