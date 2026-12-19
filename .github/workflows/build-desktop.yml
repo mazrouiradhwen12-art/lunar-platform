@@ -394,7 +394,7 @@ jobs:
         run: |
           test -x artifacts/linux-x64/Lunar
           file artifacts/linux-x64/Lunar
-      - name: Build RPM inside Fedora container
+      - name: Build, install and smoke-test RPM inside Fedora 44
         shell: bash
         run: |
           set -euo pipefail
@@ -424,17 +424,22 @@ jobs:
                 exit 1
               fi
             done
-            windows_only_files="$(grep -E '/(Avalonia[.]Win32[^/]*|System[.]Windows[.][^/]*|Microsoft[.]Win32[.][^/]*)[.]dll$' release/rpm-file-list.txt | grep -v '/Microsoft[.]Win32[.]Primitives[.]dll$' || true)"
+            windows_only_files="$(grep -E "/(Avalonia[.]Win32[^/]*|System[.]Windows[.][^/]*|Microsoft[.]Win32[.][^/]*)[.]dll$" release/rpm-file-list.txt | grep -v "/Microsoft[.]Win32[.]Primitives[.]dll$" || true)"
             if test -n "$windows_only_files"; then
               echo "Windows-only managed assemblies unexpectedly included in RPM:"
               echo "$windows_only_files"
               exit 1
             fi
+            rpm_version="$(rpm -qp --qf "%{VERSION}" release/*.rpm)"
             test "$rpm_version" = "$LUNAR_VERSION"
             rpm -qp --qf "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}" release/*.rpm
-            rpm -qpl release/*.rpm > release/rpm-file-list.txt
             grep -Fxq "/usr/share/applications/lunar.desktop" release/rpm-file-list.txt
             grep -Fxq "/opt/lunar/Lunar" release/rpm-file-list.txt
+            echo "Installing the freshly built RPM and resolving all dependencies inside Fedora 44"
+            dnf -y install release/*.rpm
+            installed_version="$(lunar --version)"
+            test "$installed_version" = "Lunar $LUNAR_VERSION"
+            echo "Installed Lunar version command passed: $installed_version"
           '
           (cd release && sha256sum *.rpm > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Upload RPM
