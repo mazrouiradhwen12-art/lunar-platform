@@ -380,7 +380,7 @@ export async function releaseDownload(request, env, context) {
       return new Response("Asset release non consentito.", { status: 400 });
     }
 
-    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag));
+    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag), repository);
     const asset = findAsset(release, fileName);
     const digest = asset ? releaseDigest(asset) : "";
     if (!asset || !digest) return new Response("Asset o digest GitHub non disponibile.", { status: 404 });
@@ -388,6 +388,7 @@ export async function releaseDownload(request, env, context) {
   }
 
   if (mediaMatch) {
+    const repository = repositoryFor(env, "apps");
     let tag;
     let fileName;
     try {
@@ -412,7 +413,7 @@ export async function releaseDownload(request, env, context) {
       || !String(asset.content_type || "").toLowerCase().startsWith("image/")) {
       return new Response("Asset immagine non valido o troppo grande.", { status: 415 });
     }
-    return streamReleaseAsset(request, env, asset, cacheIdentity, context, true);
+    return streamReleaseAsset(request, env, asset, cacheIdentity, context, true, repository);
   }
 
   return new Response("Download non trovato.", { status: 404 });
