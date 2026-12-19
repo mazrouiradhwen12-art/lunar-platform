@@ -701,6 +701,42 @@ async function handleApi(request, env) {
     await env.DB.prepare("UPDATE lunar_apps_v2 SET status='archived', manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(manifest), appMatch[1]).run();
     return json({ ok: true, archived: appMatch[1] });
   }
+  if (path === "/api/admin/files" && request.method === "GET") {
+    const result = await env.DB.prepare(
+      "SELECT id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, download_count, last_downloaded_at, reconciliation_error, created_at, updated_at FROM lunar_files ORDER BY created_at DESC LIMIT 500"
+    ).all();
+    return json({ files: result.results || [] });
+  }
+  const fileMatch = path.match(/^\/api\/admin\/files\/([A-Za-z0-9-]{1,90})$/);
+  if (fileMatch && request.method === "DELETE") {
+    const row = await env.DB.prepare("SELECT * FROM lunar_files WHERE id = ?").bind(fileMatch[1]).first();
+    if (!row) return json({ error: "File non trovato nell'archivio." }, 404);
+    if (row.app_id) {
+      const app = await env.DB.prepare("SELECT status, manifest_json FROM lunar_apps_v2 WHERE id = ?").bind(row.app_id).first();
+      if (app?.status === "published") {
+        let manifest = {};
+        try { manifest = JSON.parse(app.manifest_json || "{}"); } catch {}
+        const linked = [manifest.packages?.windows, manifest.packages?.rpm].some(pkg => Number(pkg?.assetId) === Number(row.github_asset_id));
+        if (linked) return json({ error: "File collegato a un'app pubblicata. Scollega o sostituisci prima il pacchetto." }, 409);
+      }
+    }
+    if (!env.GITHUB_TOKEN) return json({ error: "Token GitHub di scrittura non configurato." }, 503);
+    const repository = String(row.github_repository || "");
+    const expectedRepositories = ["mazrouiradhwen12-art/lunar-apps", "mazrouiradhwen12-art/lunar-apps-staging"];
+    if (!expectedRepositories.includes(repository)) return json({ error: "Repository file non autorizzato." }, 403);
+    await env.DB.prepare("UPDATE lunar_files SET status='deleting', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
+    const response = await fetch("https://api.github.com/repos/" + repository + "/releases/assets/" + Number(row.github_asset_id), {
+      method: "DELETE",
+      headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + env.GITHUB_TOKEN, "User-Agent": "Lunar-Worker", "X-GitHub-Api-Version": "2022-11-28" }
+    });
+    if (response.status === 204 || response.status === 404) {
+      await env.DB.prepare("DELETE FROM lunar_files WHERE id=?").bind(row.id).run();
+      return json({ ok: true, deleted: row.id });
+    }
+    await env.DB.prepare("UPDATE lunar_files SET status='reconciliation', reconciliation_error=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind("GitHub delete HTTP " + response.status, row.id).run();
+    return json({ error: "GitHub non ha confermato l'eliminazione. File marcato da riconciliare.", reconciliation: true }, 502);
+  }
   if (path === "/api/admin/github/upload" && request.method === "POST") {
     return uploadPackage(request, env);
   }
