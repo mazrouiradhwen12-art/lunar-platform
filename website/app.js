@@ -586,6 +586,10 @@
     const form = $("#appEditor");
     form.reset();
     setField(form, "id", app.id);
+    const categoryField = form.elements.namedItem("category");
+    if (categoryField && app.category && ![...categoryField.options].some(option => option.value === app.category)) {
+      categoryField.add(new Option(app.category, app.category));
+    }
     for (const key of ["name", "version", "developer", "category", "title", "subtitle", "shortDescription", "description", "status"]) setField(form, key, app[key]);
     const g = app.graphics || {};
     for (const key of ["icon", "banner", "cover"]) setField(form, key, g[key]);
