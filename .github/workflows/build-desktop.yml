@@ -209,10 +209,16 @@ jobs:
           python - <<'PY'
           import sqlite3
           from pathlib import Path
-          sql = Path("worker/migrations/0001_init.sql").read_text()
           db = sqlite3.connect(":memory:")
-          db.executescript(sql)
-          print("D1 migration SQL OK")
+          migrations = sorted(Path("worker/migrations").glob("*.sql"))
+          assert migrations, "No D1 migrations found"
+          for migration in migrations:
+              db.executescript(migration.read_text())
+              print(f"Applied {migration.name}")
+          columns = {row[1] for row in db.execute("PRAGMA table_info(lunar_files)")}
+          required = {"id", "github_repository", "release_tag", "github_asset_id", "file_name", "file_kind", "platform", "size_bytes", "sha256", "app_id", "status", "download_count"}
+          assert required <= columns, f"lunar_files missing columns: {sorted(required - columns)}"
+          print("All D1 migrations and lunar_files schema OK")
           PY
       - name: Verify static website assets and installer terms
         run: |
