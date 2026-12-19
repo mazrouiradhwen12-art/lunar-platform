@@ -3,12 +3,12 @@ using System.Text.Json.Serialization;
 
 namespace Lunar.Desktop;
 
-internal static class CatalogParser
+public static class CatalogParser
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true,
-        Converters = { new LenientLongConverter() }
+        Converters = { new LenientLongConverter(), new LenientStringListConverter() }
     };
 
     public static CatalogResponse Parse(string json)
@@ -104,6 +104,36 @@ internal static class CatalogParser
         && uri.AbsolutePath.StartsWith("/media/", StringComparison.Ordinal);
 
     private static string SafeImageUrl(string? value) => IsSafeImageUrl(value) ? value! : "";
+
+
+    private sealed class LenientStringListConverter : JsonConverter<List<string>>
+    {
+        public override List<string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                using var ignored = JsonDocument.ParseValue(ref reader);
+                return [];
+            }
+            var values = new List<string>();
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (reader.TokenType == JsonTokenType.String)
+                {
+                    var value = reader.GetString();
+                    if (!string.IsNullOrWhiteSpace(value)) values.Add(value);
+                }
+                else
+                {
+                    using var ignored = JsonDocument.ParseValue(ref reader);
+                }
+            }
+            return values;
+        }
+
+        public override void Write(Utf8JsonWriter writer, List<string> value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, value, options);
+    }
 
     private sealed class LenientLongConverter : JsonConverter<long>
     {
