@@ -252,8 +252,9 @@ jobs:
             test -n "$(find release -name "*.rpm" -print -quit)"
             rpm --checksig release/*.rpm
             rpm -qp --qf "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}" release/*.rpm
-            rpm -qpl release/*.rpm | grep -Fxq "/usr/share/applications/lunar.desktop"
-            rpm -qpl release/*.rpm | grep -Fxq "/opt/lunar/Lunar"
+            rpm -qpl release/*.rpm > release/rpm-file-list.txt
+            grep -Fxq "/usr/share/applications/lunar.desktop" release/rpm-file-list.txt
+            grep -Fxq "/opt/lunar/Lunar" release/rpm-file-list.txt
           '
           (cd release && sha256sum *.rpm > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Upload RPM
