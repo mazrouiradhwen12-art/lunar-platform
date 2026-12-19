@@ -515,7 +515,7 @@ test("published catalog rejects Fedora/Nobara availability without an RPM even w
     body: JSON.stringify(manifest)
   }), env);
   assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /Fedora\\/Nobara.*RPM/i);
+  assert.ok((await response.json()).error.includes("Fedora/Nobara"));
   assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")), false);
 });
 

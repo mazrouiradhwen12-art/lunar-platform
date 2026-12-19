@@ -120,7 +120,10 @@ test("release proxy forwards a valid Range through the GitHub redirect and strea
     assert.equal(response.headers.get("Content-Range"), "bytes 0-9/100");
     assert.equal(response.headers.get("Cache-Control"), "private, no-store");
     assert.equal(await response.text(), "0123456789");
-    assert.deepEqual(calls.map(call => call.range), ["bytes=0-9", "bytes=0-9"]);
+    const assetCalls = calls.filter(call =>
+      call.path.endsWith("/releases/assets/41") || call.host === "release-assets.githubusercontent.com"
+    );
+    assert.deepEqual(assetCalls.map(call => call.range), ["bytes=0-9", "bytes=0-9"]);
     assert.equal(cache.calls.assetPuts, 0);
     assert.equal(waitUntilCalls.length, 0);
   } finally {
