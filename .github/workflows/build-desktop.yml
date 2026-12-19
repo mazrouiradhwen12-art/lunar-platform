@@ -110,13 +110,13 @@ jobs:
           import fs from "node:fs";
           import assert from "node:assert/strict";
           const workflow = fs.readFileSync(".github/workflows/build-desktop.yml", "utf8");
-          assert.ok(workflow.includes("-p:Version=$env:LUNAR_VERSION"), "Windows desktop version must come from LUNAR_VERSION");
-          assert.ok(workflow.includes('/DAppVersion=$env:LUNAR_VERSION'), "Inno Setup must use the Windows desktop version");
-          assert.ok(workflow.includes('-p:Version="$LUNAR_VERSION"'), "Linux desktop version must come from LUNAR_VERSION");
-          assert.ok(workflow.includes('-e LUNAR_VERSION="$LUNAR_VERSION"'), "Fedora build container must receive LUNAR_VERSION");
-          assert.ok(workflow.includes('test "$rpm_version" = "$LUNAR_VERSION"'), "RPM version must match LUNAR_VERSION");
-          assert.ok(workflow.includes('Resolve-LunarVersion "tag" "v9.8.7"'), "Windows tag-version parser self-test is missing");
-          assert.ok(workflow.includes('resolve_lunar_version tag v9.8.7'), "Linux tag-version parser self-test is missing");
+          assert.ok(workflow.includes('-p:Version="$env:LUNAR_VERSION"'), "Windows .NET app must use the resolved version");
+          assert.ok(workflow.includes('/DAppVersion=$env:LUNAR_VERSION'), "Inno Setup must use the resolved version");
+          assert.ok(workflow.includes('-p:Version="$LUNAR_VERSION"'), "Linux .NET app must use the resolved version");
+          assert.ok(workflow.includes('-e LUNAR_VERSION="$LUNAR_VERSION"'), "Fedora container must receive the resolved version");
+          assert.ok(workflow.includes('test "$rpm_version" = "$LUNAR_VERSION"'), "RPM metadata must match the resolved version");
+          assert.ok(workflow.includes('Resolve-LunarVersion "tag" "v9.8.7"'), "Windows version parser self-test is missing");
+          assert.ok(workflow.includes('resolve_lunar_version tag v9.8.7'), "Linux version parser self-test is missing");
           console.log("Windows EXE, Inno Setup and Fedora RPM share the same resolved version");
           NODE
       - name: Validate Wrangler JSON
@@ -167,7 +167,7 @@ jobs:
         run: |
           function Resolve-LunarVersion([string]$refType, [string]$refName) {
             if ($refType -ne "tag") { return "2.0.0" }
-            if ($refName -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            if ($refName -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
               throw "Release tag must use vX.Y.Z."
             }
             return $refName.Substring(1)
@@ -179,66 +179,15 @@ jobs:
           Write-Host "Building Lunar version $version"
       - name: Check NuGet dependencies for known vulnerabilities
         run: dotnet list desktop/Lunar.Desktop.csproj package --vulnerable --include-transitive
-      - name: Publish self-contained Linux desktop
-        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r linux-x64 --self-contained true -p:Version="$LUNAR_VERSION" -o artifacts/linux-x64
-      - name: Check executable
-        run: |
-          test -x artifacts/linux-x64/Lunar
-          file artifacts/linux-x64/Lunar
-      - name: Build RPM inside Fedora container
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p release
-          docker run --rm -e LUNAR_VERSION="$LUNAR_VERSION" -v "$PWD:/work" -w /work fedora:44 bash -lc '
-            set -euo pipefail
-            dnf -y install rpm-build rpm-sign tar gzip findutils coreutils
-            TOP="$HOME/rpmbuild"
-            mkdir -p "$TOP"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-            VERSION="$LUNAR_VERSION"
-            sed "s/^Version:.*/Version:        $VERSION/; s#^Source0:.*#Source0:        lunar-$VERSION.tar.gz#" desktop/packaging/lunar.spec > "$TOP/SPECS/lunar.spec"
-            tar -czf "$TOP/SOURCES/lunar-$VERSION.tar.gz" -C artifacts/linux-x64 .
-            cp desktop/packaging/lunar.desktop "$TOP/SOURCES/lunar.desktop"
-            cp desktop/packaging/lunar.svg "$TOP/SOURCES/lunar.svg"
-            rpmbuild -bb --define "_topdir $TOP" "$TOP/SPECS/lunar.spec"
-            find "$TOP/RPMS" -name "*.rpm" -exec cp {} release/ \;
-            test -n "$(find release -name "*.rpm" -print -quit)"
-            rpm --checksig release/*.rpm
-            rpm_version="$(rpm -qp --qf "%{VERSION}" release/*.rpm)"
-            test "$rpm_version" = "$LUNAR_VERSION"
-            rpm -qp --qf "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}" release/*.rpm
-            rpm -qpl release/*.rpm > release/rpm-file-list.txt
-            grep -Fxq "/usr/share/applications/lunar.desktop" release/rpm-file-list.txt
-            grep -Fxq "/opt/lunar/Lunar" release/rpm-file-list.txt
-          '
-          (cd release && sha256sum *.rpm > SHA256SUMS && sha256sum --check SHA256SUMS)
-      - name: Upload RPM
-        uses: actions/upload-artifact@v4
-        with:
-          name: Lunar-RPM-Fedora-Nobara-x86_64
-          path: |
-            release/*.rpm
-            release/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 30
-) {
-              throw "Release tag must use vX.Y.Z."
-            }
-            return "$($Matches[1]).$($Matches[2]).$($Matches[3])"
-          }
-          if ((Resolve-LunarVersion "tag" "v9.8.7") -ne "9.8.7") { throw "Tag version parsing failed" }
-          if ((Resolve-LunarVersion "branch" "rebuild/lunar-platform-v2") -ne "2.0.0") { throw "Branch version fallback failed" }
-          $version = Resolve-LunarVersion $env:GITHUB_REF_TYPE $env:GITHUB_REF_NAME
-          "LUNAR_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Host "Building Lunar version $version"
-      - name: Check NuGet dependencies for known vulnerabilities
-        run: dotnet list desktop/Lunar.Desktop.csproj package --vulnerable --include-transitive
       - name: Publish self-contained Windows desktop
-        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r win-x64 --self-contained true -o artifacts/win-x64
+        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r win-x64 --self-contained true -p:Version="$env:LUNAR_VERSION" -o artifacts/win-x64
       - name: Check executable
         shell: pwsh
         run: |
           if (!(Test-Path artifacts/win-x64/Lunar.exe)) { throw "Lunar.exe missing" }
+          $productVersion = (Get-Item artifacts/win-x64/Lunar.exe).VersionInfo.ProductVersion
+          if (!$productVersion.StartsWith($env:LUNAR_VERSION)) { throw "Lunar.exe version mismatch: $productVersion (expected $env:LUNAR_VERSION)" }
+          Write-Host "Lunar.exe version: $productVersion"
           Write-Host "Lunar.exe size: $((Get-Item artifacts/win-x64/Lunar.exe).Length) bytes"
       - name: Install Inno Setup 7
         shell: pwsh
@@ -257,7 +206,7 @@ jobs:
             $iscc = (Get-ChildItem -Path $roots -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
           }
           if (!$iscc) { throw "ISCC.exe not found" }
-          & $iscc installer/Lunar.iss
+          & $iscc "/DAppVersion=$env:LUNAR_VERSION" installer/Lunar.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
           if (!(Test-Path release/Lunar-Setup.exe)) { throw "Lunar-Setup.exe missing" }
           $hash = (Get-FileHash release/Lunar-Setup.exe -Algorithm SHA256).Hash.ToLower()
@@ -330,10 +279,32 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Determine Lunar version
+        shell: bash
+        run: |
+          set -euo pipefail
+          resolve_lunar_version() {
+            local ref_type="$1"
+            local ref_name="$2"
+            if [[ "$ref_type" != "tag" ]]; then
+              printf '%s\n' "2.0.0"
+              return 0
+            fi
+            if [[ ! "$ref_name" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "Release tag must use vX.Y.Z: $ref_name" >&2
+              return 1
+            fi
+            printf '%s.%s.%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+          }
+          test "$(resolve_lunar_version tag v9.8.7)" = "9.8.7"
+          test "$(resolve_lunar_version branch rebuild/lunar-platform-v2)" = "2.0.0"
+          version="$(resolve_lunar_version "$GITHUB_REF_TYPE" "$GITHUB_REF_NAME")"
+          echo "LUNAR_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Building Lunar version $version"
       - name: Check NuGet dependencies for known vulnerabilities
         run: dotnet list desktop/Lunar.Desktop.csproj package --vulnerable --include-transitive
       - name: Publish self-contained Linux desktop
-        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r linux-x64 --self-contained true -o artifacts/linux-x64
+        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r linux-x64 --self-contained true -p:Version="$LUNAR_VERSION" -o artifacts/linux-x64
       - name: Check executable
         run: |
           test -x artifacts/linux-x64/Lunar
@@ -342,15 +313,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$VERSION" == "$GITHUB_REF_NAME" || -z "$VERSION" ]]; then VERSION="2.0.0"; fi
           mkdir -p release
-          docker run --rm -v "$PWD:/work" -w /work fedora:44 bash -lc '
+          docker run --rm -e LUNAR_VERSION="$LUNAR_VERSION" -v "$PWD:/work" -w /work fedora:44 bash -lc '
             set -euo pipefail
             dnf -y install rpm-build rpm-sign tar gzip findutils coreutils
             TOP="$HOME/rpmbuild"
             mkdir -p "$TOP"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-            VERSION="'"$VERSION"'"
+            VERSION="$LUNAR_VERSION"
             sed "s/^Version:.*/Version:        $VERSION/; s#^Source0:.*#Source0:        lunar-$VERSION.tar.gz#" desktop/packaging/lunar.spec > "$TOP/SPECS/lunar.spec"
             tar -czf "$TOP/SOURCES/lunar-$VERSION.tar.gz" -C artifacts/linux-x64 .
             cp desktop/packaging/lunar.desktop "$TOP/SOURCES/lunar.desktop"
@@ -359,6 +328,8 @@ jobs:
             find "$TOP/RPMS" -name "*.rpm" -exec cp {} release/ \;
             test -n "$(find release -name "*.rpm" -print -quit)"
             rpm --checksig release/*.rpm
+            rpm_version="$(rpm -qp --qf "%{VERSION}" release/*.rpm)"
+            test "$rpm_version" = "$LUNAR_VERSION"
             rpm -qp --qf "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}" release/*.rpm
             rpm -qpl release/*.rpm > release/rpm-file-list.txt
             grep -Fxq "/usr/share/applications/lunar.desktop" release/rpm-file-list.txt
