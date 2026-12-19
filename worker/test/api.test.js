@@ -140,6 +140,43 @@ test("public catalog exposes numeric package sizes for the desktop C# contract",
   assert.equal(app.packages.windows.url, "https://lunar.example/download/apps/demo-app/windows?sha256=" + sha256);
 });
 
+
+test("public catalog preserves uploaded Worker media URLs and approved HTTPS image URLs", async () => {
+  const origin = "https://lunar.example";
+  const sha256 = "a".repeat(64);
+  const manifest = {
+    id: "image-app",
+    name: "Image App",
+    version: "1.0.0",
+    category: "Grafica e design",
+    shortDescription: "Image URL normalization test.",
+    description: "Test application.",
+    status: "published",
+    graphics: {
+      icon: origin + "/media/lunar-media/icon.png",
+      banner: "https://cdn.example.test/banners/banner.webp?width=900",
+      cover: "https://github.com/mazrouiradhwen12-art/lunar-platform/releases/download/lunar-media/cover.jpg",
+      screenshots: [
+        origin + "/media/lunar-media/screen.png",
+        "https://cdn.example.test/screens/screen-2.webp"
+      ]
+    },
+    compatibility: { windows: { available: false }, fedora: { available: false }, nobara: { available: false } },
+    packages: {}
+  };
+  const env = createEnv({ catalogApps: [{ manifest_json: JSON.stringify(manifest) }] });
+  const response = await worker.fetch(new Request(origin + "/api/catalog"), env);
+  assert.equal(response.status, 200);
+  const app = (await response.json()).apps[0];
+  assert.equal(app.graphics.icon, origin + "/media/lunar-media/icon.png");
+  assert.equal(app.graphics.banner, "https://cdn.example.test/banners/banner.webp?width=900");
+  assert.equal(app.graphics.cover, origin + "/media/lunar-media/cover.jpg");
+  assert.deepEqual(app.graphics.screenshots, [
+    origin + "/media/lunar-media/screen.png",
+    "https://cdn.example.test/screens/screen-2.webp"
+  ]);
+});
+
 test("admin APIs reject requests without a session", async () => {
   const env = createEnv();
   const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps"), env);

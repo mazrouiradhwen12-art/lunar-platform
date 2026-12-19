@@ -377,14 +377,16 @@ export async function releaseDownload(request, env, context) {
 
     const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag));
     const asset = findAsset(release, fileName);
-    const digest = asset ? releaseDigest(asset) : "";
-    if (!asset || !digest
+    // Image previews are not executable packages; GitHub digest is optional for media assets.
+    // Use the immutable GitHub asset ID as the cache identity when a legacy image has no digest.
+    const cacheIdentity = asset ? releaseDigest(asset) || "media" : "";
+    if (!asset
       || !Number.isSafeInteger(Number(asset.size))
       || Number(asset.size) < 1 || Number(asset.size) > 10 * 1024 * 1024
       || !String(asset.content_type || "").toLowerCase().startsWith("image/")) {
-      return new Response("Asset immagine non valido, non verificato o troppo grande.", { status: 415 });
+      return new Response("Asset immagine non valido o troppo grande.", { status: 415 });
     }
-    return streamReleaseAsset(request, env, asset, digest, context, true);
+    return streamReleaseAsset(request, env, asset, cacheIdentity, context, true);
   }
 
   return new Response("Download non trovato.", { status: 404 });

@@ -290,11 +290,42 @@ function workerizeManifest(raw, origin) {
   const media = value => {
     try {
       const u = new URL(value);
-      if (u.protocol !== "https:" || u.hostname !== "github.com") return "";
-      const p = u.pathname.split("/").filter(Boolean), d = p.indexOf("download");
-      if (p[0] !== "mazrouiradhwen12-art" || p[1] !== "lunar-platform" || d < 0 || !p[d+1] || !p[d+2]) return "";
-      if (!/\.(png|jpe?g|webp|gif)$/i.test(p.slice(d+2).join("/"))) return "";
-      return origin + "/media/" + encodeURIComponent(p[d+1]) + "/" + encodeURIComponent(p.slice(d+2).join("/"));
+      if (u.protocol !== "https:" || u.username || u.password) return "";
+      const validFileName = name => /^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(name)
+        && !name.includes("..");
+      const isRaster = name => [".png", ".jpg", ".jpeg", ".webp", ".gif"]
+        .some(extension => name.toLowerCase().endsWith(extension));
+
+      // Keep same-origin proxy URLs returned by the image-upload API.
+      if (u.origin === origin) {
+        if (u.search || u.hash) return "";
+        const parts = u.pathname.split("/").filter(Boolean);
+        if (parts.length !== 3 || parts[0] !== "media") return "";
+        const tag = parts[1];
+        const name = decodeURIComponent(parts[2]);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
+          || !validFileName(name) || !isRaster(name)) return "";
+        return origin + "/media/" + encodeURIComponent(tag) + "/" + encodeURIComponent(name);
+      }
+
+      // Convert Lunar GitHub release assets to the Worker media proxy.
+      if (u.hostname === "github.com") {
+        const parts = u.pathname.split("/").filter(Boolean);
+        const download = parts.indexOf("download");
+        if (parts[0] !== "mazrouiradhwen12-art" || parts[1] !== "lunar-platform"
+          || download < 0 || !parts[download + 1] || !parts[download + 2]
+          || parts.length !== download + 3) return "";
+        const tag = parts[download + 1];
+        const name = decodeURIComponent(parts[download + 2]);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
+          || !validFileName(name) || !isRaster(name)) return "";
+        return origin + "/media/" + encodeURIComponent(tag) + "/" + encodeURIComponent(name);
+      }
+
+      // Admin-supplied external HTTPS image URLs are supported by the website CSP.
+      const externalName = decodeURIComponent(u.pathname.split("/").pop() || "");
+      if (!validFileName(externalName) || !isRaster(externalName)) return "";
+      return u.href;
     } catch { return ""; }
   };
   app.graphics = app.graphics || {};

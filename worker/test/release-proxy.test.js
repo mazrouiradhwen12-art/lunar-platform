@@ -246,3 +246,47 @@ test("release proxy never buffers asset bodies with arrayBuffer or text", async 
   assert.doesNotMatch(source, /\.arrayBuffer\s*\(/);
   assert.doesNotMatch(source, /\.text\s*\(/);
 });
+
+
+test("media proxy streams image assets even when GitHub does not provide an asset digest", async () => {
+  const restoreFetch = withFetch(async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/releases/tags/lunar-media")) {
+      assert.equal(new Headers(init.headers).get("Authorization"), null);
+      return Response.json({
+        tag_name: "lunar-media",
+        assets: [{
+          id: 99,
+          name: "icon.png",
+          size: 8,
+          digest: null,
+          content_type: "image/png"
+        }]
+      });
+    }
+    if (url.pathname.endsWith("/releases/assets/99")) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://release-assets.githubusercontent.com/lunar-media/icon.png" }
+      });
+    }
+    if (url.hostname === "release-assets.githubusercontent.com") {
+      return new Response("png-data", {
+        status: 200,
+        headers: { "Content-Type": "image/png", "Content-Length": "8" }
+      });
+    }
+    throw new Error("Unexpected request: " + url.href);
+  });
+  try {
+    const response = await releaseDownload(
+      new Request("https://lunar.example/media/lunar-media/icon.png"),
+      {}
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Content-Type"), "image/png");
+    assert.equal(await response.text(), "png-data");
+  } finally {
+    restoreFetch();
+  }
+});
