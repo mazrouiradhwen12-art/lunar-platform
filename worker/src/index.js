@@ -361,6 +361,84 @@ async function handleApi(request, env) {
     await env.DB.prepare("UPDATE lunar_apps_v2 SET status='archived', manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(manifest), appMatch[1]).run();
     return json({ ok: true, archived: appMatch[1] });
   }
+  if (path === "/api/admin/github/upload" && request.method === "POST") {
+    if (!env.GITHUB_TOKEN) {
+      return json({ error: "Caricamento non configurato. Aggiungi al Worker un GITHUB_TOKEN con permesso Contents: Read and write." }, 503);
+    }
+    const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
+
+    let form;
+    try { form = await request.formData(); }
+    catch { return json({ error: "Modulo di caricamento non valido." }, 400); }
+    const file = form.get("file");
+    const tag = safeText(form.get("tag"), 90);
+    const fileName = safeText(form.get("name") || file?.name, 180);
+    const maxBytes = 75 * 1024 * 1024;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
+      return json({ error: "Inserisci il tag di una release GitHub esistente, ad esempio v1.0.0." }, 400);
+    }
+    if (!file || typeof file.arrayBuffer !== "function" || typeof file.size !== "number" || !file.name) {
+      return json({ error: "Seleziona un file EXE o RPM da caricare." }, 400);
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(fileName)
+      || !/\.(exe|rpm)$/i.test(fileName)) {
+      return json({ error: "Sono accettati soltanto nomi file validi con estensione .exe o .rpm." }, 400);
+    }
+    if (file.size < 1 || file.size > maxBytes) {
+      return json({ error: "Il file deve avere dimensione compresa tra 1 byte e 75 MB." }, 413);
+    }
+
+    const apiBase = "https://api.github.com/repos/" + repo;
+    const githubHeaders = {
+      "Accept": "application/vnd.github+json",
+      "Authorization": "Bearer " + env.GITHUB_TOKEN,
+      "User-Agent": "Lunar-Admin",
+      "X-GitHub-Api-Version": "2022-11-28"
+    };
+    const releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers: githubHeaders });
+    if (releaseResponse.status === 404) {
+      return json({ error: "La release non esiste ancora. Crea prima la release GitHub e riprova." }, 404);
+    }
+    if (!releaseResponse.ok) return json({ error: "Impossibile leggere la release GitHub.", status: releaseResponse.status }, 502);
+    const release = await releaseResponse.json();
+    const uploadTemplate = String(release.upload_url || "");
+    const uploadBase = uploadTemplate.replace(/\{\?name,label\}$/, "");
+    let uploadUrl;
+    try {
+      uploadUrl = new URL(uploadBase);
+      if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "uploads.github.com") throw new Error("host non consentito");
+    } catch {
+      return json({ error: "URL di caricamento GitHub non valido." }, 502);
+    }
+    uploadUrl.searchParams.set("name", fileName);
+
+    const bytes = await file.arrayBuffer();
+    const digestBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const sha256 = Array.from(digestBytes, value => value.toString(16).padStart(2, "0")).join("");
+    const uploadResponse = await fetch(uploadUrl.toString(), {
+      method: "POST",
+      headers: {
+        ...githubHeaders,
+        "Content-Type": "application/octet-stream"
+      },
+      body: bytes
+    });
+    if (uploadResponse.status === 422) return json({ error: "La release contiene già un file con questo nome. Rinomina il pacchetto o usa un'altra release." }, 409);
+    if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato il pacchetto.", status: uploadResponse.status }, 502);
+    const asset = await uploadResponse.json();
+    return json({
+      ok: true,
+      release: { tag: release.tag_name, url: release.html_url },
+      asset: {
+        name: asset.name || fileName,
+        url: asset.browser_download_url,
+        size: asset.size ?? file.size,
+        sha256: String(asset.digest || "").replace(/^sha256:/i, "") || sha256,
+        contentType: asset.content_type || file.type || "application/octet-stream"
+      }
+    });
+  }
   if (path === "/api/admin/github/releases" && request.method === "GET") {
     const repo = env.GITHUB_REPOSITORY || "mazrouiradhwen12-art/lunar-platform";
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return json({ error: "Repository GitHub non configurato." }, 503);
