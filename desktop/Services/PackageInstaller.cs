@@ -18,14 +18,28 @@ public sealed class PackageInstaller
         if (string.IsNullOrWhiteSpace(package.Sha256) || package.Sha256.Length != 64 || !package.Sha256.All(Uri.IsHexDigit))
             throw new InvalidOperationException("Il pacchetto non ha un checksum SHA-256 valido. Non verrà installato.");
 
-        var fileName = Path.GetFileName(string.IsNullOrWhiteSpace(package.FileName) ? uri.AbsolutePath : package.FileName);
-        if (string.IsNullOrWhiteSpace(fileName) || fileName is "." or "..")
-            throw new InvalidOperationException("Nome del file non valido.");
+        var requestedName = string.IsNullOrWhiteSpace(package.FileName)
+            ? Path.GetFileName(Uri.UnescapeDataString(uri.AbsolutePath))
+            : package.FileName.Trim();
+        if (string.IsNullOrWhiteSpace(requestedName)
+            || requestedName is "." or ".."
+            || requestedName.Contains('/') || requestedName.Contains('\\')
+            || requestedName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || requestedName.IndexOfAny(new[] { '<', '>', ':', '"', '|', '?', '*' }) >= 0
+            || requestedName.Any(char.IsControl))
+            throw new InvalidOperationException("Nome del file non valido o contenente un percorso.");
 
+        var fileName = requestedName;
         var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Lunar");
         Directory.CreateDirectory(downloads);
         var finalPath = Path.Combine(downloads, fileName);
-        var partialPath = finalPath + ".download";
+        if (File.Exists(finalPath))
+        {
+            var extension = Path.GetExtension(fileName);
+            var stem = Path.GetFileNameWithoutExtension(fileName);
+            finalPath = Path.Combine(downloads, stem + "-" + Guid.NewGuid().ToString("N")[..8] + extension);
+        }
+        var partialPath = finalPath + "." + Guid.NewGuid().ToString("N") + ".download";
 
         try
         {
