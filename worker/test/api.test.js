@@ -300,6 +300,30 @@ test("Lunar downloads explain when the configured GitHub release is missing", as
 });
 
 
+test("staging blocks package and image uploads even when a write token is present", async () => {
+  const env = createEnv();
+  env.LUNAR_ENV = "staging";
+  env.GITHUB_TOKEN = "must-not-be-used-in-staging";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let githubCalls = 0;
+  globalThis.fetch = async () => { githubCalls++; throw new Error("Staging must not call GitHub write APIs."); };
+  try {
+    const packageForm = new FormData();
+    packageForm.set("tag", "v2.0.0");
+    packageForm.set("file", new Blob([new Uint8Array([0xed, 0xab, 0xee, 0xdb])]), "demo.rpm");
+    const packageResponse = await worker.fetch(new Request("https://lunar.example/api/admin/github/upload", {
+      method: "POST", headers: { "Origin": "https://lunar.example", "Cookie": cookie }, body: packageForm
+    }), env);
+    assert.equal(packageResponse.status, 403);
+    const imageResponse = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
+      method: "POST", headers: { "Origin": "https://lunar.example", "Cookie": cookie }, body: new FormData()
+    }), env);
+    assert.equal(imageResponse.status, 403);
+    assert.equal(githubCalls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("admin package upload requires a server-side GitHub write token", async () => {
   const env = createEnv();
   const cookie = await login(env);

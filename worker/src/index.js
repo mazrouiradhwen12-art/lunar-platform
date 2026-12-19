@@ -496,6 +496,7 @@ async function handleApi(request, env) {
     return json({ ok: true, archived: appMatch[1] });
   }
   if (path === "/api/admin/github/upload" && request.method === "POST") {
+    if (env.LUNAR_ENV === "staging") return json({ error: "Gli upload GitHub sono disabilitati nell’ambiente staging." }, 403);
     if (!env.GITHUB_TOKEN) {
       return json({ error: "Caricamento non configurato. Aggiungi al Worker un GITHUB_TOKEN con permesso Contents: Read and write." }, 503);
     }
@@ -598,6 +599,7 @@ async function handleApi(request, env) {
     });
   }
   if (path === "/api/admin/github/image" && request.method === "POST") {
+    if (env.LUNAR_ENV === "staging") return json({ error: "Gli upload GitHub sono disabilitati nell’ambiente staging." }, 403);
     if (!env.GITHUB_TOKEN) {
       return json({ error: "Caricamento immagini non configurato. Aggiungi al Worker il secret GITHUB_TOKEN con permesso Contents: Read and write." }, 503);
     }
