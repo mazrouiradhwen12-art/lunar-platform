@@ -296,3 +296,84 @@ test("admin package upload rejects files outside EXE and RPM formats", async () 
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /estensione \.exe o \.rpm/i);
 });
+
+test("admin image upload requires the server-side GitHub token", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const form = new FormData();
+  form.set("tag", "v2.0.0");
+  form.set("file", new Blob(["png"], { type: "image/png" }), "icon.png");
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
+    method: "POST",
+    headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+    body: form
+  }), env);
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /GITHUB_TOKEN/i);
+});
+
+test("admin image upload stores a raster asset in an existing GitHub release", async () => {
+  const env = createEnv();
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    calls.push({ url, init });
+    if (url.endsWith("/releases/tags/v2.0.0")) {
+      return Response.json({
+        tag_name: "v2.0.0",
+        html_url: "https://github.com/example/lunar/releases/tag/v2.0.0",
+        upload_url: "https://uploads.github.com/repos/example/lunar/releases/123/assets{?name,label}"
+      });
+    }
+    if (url.startsWith("https://uploads.github.com/")) {
+      assert.equal(init.method, "POST");
+      assert.equal(new Headers(init.headers).get("Authorization"), "Bearer github-write-token-for-test");
+      assert.equal(new Headers(init.headers).get("Content-Type"), "image/png");
+      assert.ok(init.body instanceof ArrayBuffer);
+      return Response.json({
+        name: "icon.png",
+        size: 3,
+        browser_download_url: "https://github.com/example/lunar/releases/download/v2.0.0/icon.png",
+        content_type: "image/png"
+      });
+    }
+    throw new Error("Unexpected GitHub URL: " + url);
+  };
+  try {
+    const form = new FormData();
+    form.set("tag", "v2.0.0");
+    form.set("file", new Blob(["png"], { type: "image/png" }), "icon.png");
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
+      method: "POST",
+      headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+      body: form
+    }), env);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.asset.name, "icon.png");
+    assert.equal(data.asset.url, "https://github.com/example/lunar/releases/download/v2.0.0/icon.png");
+    assert.equal(data.asset.contentType, "image/png");
+    assert.equal(calls.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("admin image upload rejects SVG and non-image file extensions", async () => {
+  const env = createEnv();
+  env.GITHUB_TOKEN = "github-write-token-for-test";
+  const cookie = await login(env);
+  const form = new FormData();
+  form.set("tag", "v2.0.0");
+  form.set("file", new Blob(["<svg/>"], { type: "image/svg+xml" }), "icon.svg");
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/github/image", {
+    method: "POST",
+    headers: { "Origin": "https://lunar.example", "Cookie": cookie },
+    body: form
+  }), env);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /SVG non è ammesso/i);
+});
