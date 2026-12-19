@@ -114,10 +114,11 @@ jobs:
           assert.match(desktop, /IsWorkerPackageUrl\(finalUri\.ToString\(\), routePlatform, package\.Sha256\)/);
           assert.match(main, /IsWorkerPackageUrl\(package\.Url, "windows", package\.Sha256\)/);
           assert.match(main, /IsWorkerPackageUrl\(rpm\.Url, "rpm", rpm\.Sha256\)/);
-          assert.match(website, /function safePackageUrl\(pkg, platform\)/);
-          assert.match(website, /url\.origin !== location\.origin/);
-          assert.match(website, /url\.search !== "\?sha256=" \+ pkg\.sha256\.toLowerCase\(\)/);
-          console.log("Desktop and website accept only same-origin Lunar Worker package routes and matching SHA-256 queries");
+          assert.ok(!website.includes("function safePackageUrl"), "Public website must not retain removed Store package-card code");
+          assert.ok(!website.includes("renderStore") && !website.includes("openPlatformModal"), "Public Store rendering code must remain removed");
+          const html = fs.readFileSync("website/index.html", "utf8");
+          assert.ok(!html.includes('id="platformModal"') && !html.includes('id="detailModal"'), "Public Store modals must remain removed");
+          console.log("Desktop package links remain Worker-only; public Store UI and client code are absent");
           NODE
       - name: Verify Avalonia self-update uses only the Worker
         run: |
