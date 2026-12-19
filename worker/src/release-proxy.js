@@ -1,6 +1,14 @@
 const OWNER = "mazrouiradhwen12-art";
 const REPO = "lunar-platform";
-const API = "https://api.github.com/repos/" + OWNER + "/" + REPO;
+const DEFAULT_REPOSITORY = OWNER + "/" + REPO;
+
+function repositoryFor(env, kind = "lunar") {
+  const value = kind === "apps" ? String(env.APPS_REPOSITORY || "") : String(env.GITHUB_REPOSITORY || DEFAULT_REPOSITORY);
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)) throw new Error("Repository GitHub non configurato.");
+  if (kind === "apps" && value === DEFAULT_REPOSITORY) throw new Error("Il repository applicazioni deve essere separato da lunar-platform.");
+  return value;
+}
+function apiFor(repository) { return "https://api.github.com/repos/" + repository; }
 const RELEASE_HOSTS = new Set([
   "api.github.com",
   "github.com",
@@ -22,15 +30,15 @@ function githubHeaders(env, accept = "application/vnd.github+json") {
   return headers;
 }
 
-async function githubJson(env, endpoint) {
-  const cacheKey = new Request("https://lunar-edge-cache.invalid/" + endpoint);
+async function githubJson(env, endpoint, repository = repositoryFor(env)) {
+  const cacheKey = new Request("https://lunar-edge-cache.invalid/" + encodeURIComponent(repository) + "/" + endpoint);
   const cache = typeof caches !== "undefined" ? caches.default : null;
   if (cache) {
     const cached = await cache.match(cacheKey);
     if (cached) return cached.json();
   }
 
-  const response = await fetch(API + "/" + endpoint, { headers: githubHeaders(env) });
+  const response = await fetch(apiFor(repository) + "/" + endpoint, { headers: githubHeaders(env) });
   if (!response.ok) {
     const limited = response.status === 403 || response.status === 429;
     const message = limited
@@ -109,8 +117,8 @@ function rangeNotSatisfiable(assetSize) {
   });
 }
 
-async function fetchGitHubAsset(env, asset, request) {
-  let url = new URL(API + "/releases/assets/" + Number(asset.id));
+async function fetchGitHubAsset(env, asset, request, repository) {
+  let url = new URL(apiFor(repository) + "/releases/assets/" + Number(asset.id));
   const method = request.method === "HEAD" ? "HEAD" : "GET";
   const range = request.headers.get("Range");
 
@@ -156,7 +164,7 @@ function safeDownloadName(name) {
     .replace(/["\r\n]/g, "_");
 }
 
-async function streamReleaseAsset(request, env, asset, digest, context, isImage = false) {
+async function streamReleaseAsset(request, env, asset, digest, context, isImage = false, repository = repositoryFor(env)) {
   const range = request.headers.get("Range");
   if (range && !/^bytes=\d*-\d*$/i.test(range.trim())) {
     return new Response("Header Range non valido.", {
@@ -175,7 +183,7 @@ async function streamReleaseAsset(request, env, asset, digest, context, isImage 
     if (cached) return cached;
   }
 
-  const upstream = await fetchGitHubAsset(env, asset, request);
+  const upstream = await fetchGitHubAsset(env, asset, request, repository);
   if (![200, 206, 416].includes(upstream.status)) {
     return new Response("Asset GitHub non disponibile.", {
       status: upstream.status === 404 ? 404 : 502
@@ -231,7 +239,8 @@ async function streamReleaseAsset(request, env, asset, digest, context, isImage 
 
 export async function lunarMetadata(request, env) {
   try {
-    const release = await githubJson(env, "releases/latest");
+    const repository = repositoryFor(env);
+    const release = await githubJson(env, "releases/latest", repository);
     const origin = new URL(request.url).origin;
 
     const makePackage = async (asset, platform) => {
@@ -283,7 +292,8 @@ export async function releaseDownload(request, env, context) {
   }
 
   if (lunarMatch) {
-    const release = await githubJson(env, "releases/latest");
+    const repository = repositoryFor(env);
+    const release = await githubJson(env, "releases/latest", repository);
     const asset = lunarMatch[1] === "windows"
       ? findAsset(release, "Lunar-Setup.exe")
       : (release.assets || []).find(item =>
@@ -297,10 +307,11 @@ export async function releaseDownload(request, env, context) {
     if (url.searchParams.has("sha256") && url.searchParams.get("sha256") !== digest) {
       return new Response("Checksum aggiornato: ricarica la pagina.", { status: 409 });
     }
-    return streamReleaseAsset(request, env, asset, digest, context);
+    return streamReleaseAsset(request, env, asset, digest, context, false, repository);
   }
 
   if (appMatch) {
+    const repository = repositoryFor(env, "apps");
     const [, id, platform] = appMatch;
     const row = await env.DB.prepare(
       "SELECT manifest_json FROM lunar_apps_v2 WHERE id = ? AND status = 'published'"
@@ -336,7 +347,7 @@ export async function releaseDownload(request, env, context) {
       return new Response("Riferimento pacchetto scaduto. Aggiorna il catalogo.", { status: 409 });
     }
 
-    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag));
+    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag), repository);
     const asset = findAsset(release, fileName);
     const digest = asset ? releaseDigest(asset) : "";
     if (!asset || !digest || digest !== expectedDigest
@@ -344,7 +355,7 @@ export async function releaseDownload(request, env, context) {
       || (packageInfo.assetId && Number(asset.id) !== Number(packageInfo.assetId))) {
       return new Response("L'asset GitHub non corrisponde a versione, dimensione o checksum del catalogo.", { status: 409 });
     }
-    return streamReleaseAsset(request, env, asset, digest, context);
+    return streamReleaseAsset(request, env, asset, digest, context, false, repository);
   }
 
   if (releaseMatch) {
