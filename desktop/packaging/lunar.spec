@@ -33,6 +33,25 @@ software packages on supported desktop operating systems.
 %install
 mkdir -p %{buildroot}/opt/lunar
 tar -xzf %{SOURCE0} -C %{buildroot}/opt/lunar
+
+# These are optional .NET diagnostics/debugger components, not application runtime
+# dependencies. In particular, the tracing provider would add an unnecessary
+# liblttng-ust.so.0 RPM requirement on Fedora/Nobara.
+rm -f \
+  %{buildroot}/opt/lunar/libcoreclrtraceptprovider.so \
+  %{buildroot}/opt/lunar/createdump \
+  %{buildroot}/opt/lunar/libmscordbi.so \
+  %{buildroot}/opt/lunar/libmscordaccore.so
+
+# The linux-x64 publish is the only payload packaged here. Remove Windows-only
+# Avalonia/System.Windows assemblies if present; keep Microsoft.Win32.Primitives,
+# which is a cross-platform .NET base-library assembly.
+find %{buildroot}/opt/lunar -type f \\( \
+  -name 'Avalonia.Win32*.dll' -o \
+  -name 'System.Windows.*.dll' -o \
+  -name 'Microsoft.Win32.*.dll' ! -name 'Microsoft.Win32.Primitives.dll' \
+\\) -delete
+
 chmod 0755 %{buildroot}/opt/lunar/Lunar
 mkdir -p %{buildroot}/usr/bin
 ln -s /opt/lunar/Lunar %{buildroot}/usr/bin/lunar
