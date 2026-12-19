@@ -450,7 +450,7 @@ async function handleApi(request, env) {
     try { form = await request.formData(); }
     catch { return json({ error: "Modulo di caricamento non valido." }, 400); }
     const file = form.get("file");
-    const tag = safeText(form.get("tag"), 90);
+    const tag = safeText(form.get("tag") || "lunar-media", 90);
     const maxBytes = 10 * 1024 * 1024;
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
       return json({ error: "Seleziona il tag di una Release GitHub esistente." }, 400);
@@ -477,10 +477,26 @@ async function handleApi(request, env) {
       "User-Agent": "Lunar-Admin",
       "X-GitHub-Api-Version": "2022-11-28"
     };
-    const releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers: githubHeaders });
-    if (releaseResponse.status === 404) return json({ error: "La Release GitHub selezionata non esiste. Creala prima e riprova." }, 404);
-    if (!releaseResponse.ok) return json({ error: "Impossibile leggere la Release GitHub.", status: releaseResponse.status }, 502);
-    const release = await releaseResponse.json();
+    let releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers: githubHeaders });
+    let release;
+    if (releaseResponse.status === 404 && tag === "lunar-media") {
+      releaseResponse = await fetch(apiBase + "/releases", {
+        method: "POST",
+        headers: { ...githubHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tag_name: "lunar-media",
+          name: "Lunar Media Library",
+          body: "Archivio automatico delle immagini usate dal catalogo Lunar.",
+          draft: false,
+          prerelease: true
+        })
+      });
+      if (!releaseResponse.ok) return json({ error: "Non è stato possibile creare l'archivio immagini GitHub.", status: releaseResponse.status }, 502);
+      release = await releaseResponse.json();
+    } else {
+      if (!releaseResponse.ok) return json({ error: "Impossibile leggere la Release GitHub.", status: releaseResponse.status }, 502);
+      release = await releaseResponse.json();
+    }
     const uploadBase = String(release.upload_url || "").replace(/\{\?name,label\}$/, "");
     let uploadUrl;
     try {
