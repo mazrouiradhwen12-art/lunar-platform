@@ -53,7 +53,7 @@ Per eseguire i test del Worker da `worker/`: `npm test`.
 2. Entra nella cartella `worker/` e verifica il target: `npx wrangler whoami` e `npx wrangler deployments list`.
 3. La migrazione non distruttiva `0001_init.sql` è già stata applicata al D1 remoto: crea solo `lunar_apps_v2` e `lunar_admin_login_attempts`; non elimina le tabelle preesistenti. Verifica lo stato con `npm run db:status`.
 4. I segreti `ADMIN_TOKEN` e `SESSION_SECRET` sono già configurati sul Worker remoto. Non ristamparli nel terminale, non inserirli nel repository e non rigenerarli senza necessità. Il file di copia locale è conservato nella configurazione protetta dell'utente.
-6. Per repository GitHub pubblici il token GitHub non è necessario per leggere le release. Per un repository privato, configura solo sul Worker un token con accesso in sola lettura alle release: `npx wrangler secret put GITHUB_TOKEN`.
+6. Per repository GitHub pubblici non serve un token per leggere le release. Per caricare file dal pannello admin serve invece un `GITHUB_TOKEN` conservato esclusivamente come secret del Worker, con permesso GitHub Contents: Read and write sul repository. Impostalo con `npx wrangler secret put GITHUB_TOKEN`; non inserirlo mai nel sito o nel client desktop. Senza questo token, l'elenco release resta leggibile ma l'upload viene disattivato con un messaggio chiaro.
 7. Verifica che `GITHUB_REPOSITORY` e `LUNAR_RELEASE_TAG` in `wrangler.jsonc` corrispondano al repository e alla release che intendi distribuire.
 8. Solo dopo i controlli, esegui `npm run deploy`.
 
@@ -73,7 +73,7 @@ Endpoint di verifica dopo un eventuale deploy:
 5. Imposta lo stato su `Pubblicata` solo quando almeno un pacchetto HTTPS con nome file e SHA-256 è completo.
 6. Il client desktop e lo Store web leggono lo stesso manifest dal catalogo D1.
 
-Le immagini vengono attualmente collegate tramite URL HTTPS. Il pannello non carica direttamente i file binari su GitHub: la release e gli allegati vengono creati su GitHub, poi associati dal pannello. Un token GitHub non viene esposto al browser.
+Le immagini vengono attualmente collegate tramite URL HTTPS. Nel pannello Release GitHub puoi caricare direttamente file EXE/RPM (massimo 75 MB) in una release già esistente: il Worker usa il secret GITHUB_TOKEN, calcola SHA-256 e restituisce nome, URL e checksum. Il browser non riceve mai il token. Il pannello non crea tag o release nuove: crea prima la release GitHub e poi carica gli asset. Dopo il caricamento seleziona l'asset nell'elenco per precompilare i campi del modulo applicazione.
 
 ## Pubblicazione Lunar Desktop
 
