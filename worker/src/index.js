@@ -510,6 +510,8 @@ async function handleApi(request, env) {
     const tag = safeText(form.get("tag"), 90);
     const fileName = safeText(form.get("name") || file?.name, 180);
     const maxBytes = 75 * 1024 * 1024;
+    const requestLength = Number(request.headers.get("Content-Length") || 0);
+    if (requestLength > maxBytes + 1024 * 1024) return json({ error: "Il caricamento supera il limite di 75 MB." }, 413);
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
       return json({ error: "Inserisci il tag di una release GitHub esistente, ad esempio v1.0.0." }, 400);
     }
@@ -554,14 +556,13 @@ async function handleApi(request, env) {
     }
     uploadUrl.searchParams.set("name", fileName);
 
-    const bytes = await file.arrayBuffer();
     const uploadResponse = await fetch(uploadUrl.toString(), {
       method: "POST",
       headers: {
         ...githubHeaders,
         "Content-Type": "application/octet-stream"
       },
-      body: bytes
+      body: file.stream()
     });
     if (uploadResponse.status === 422) return json({ error: "La release contiene già un file con questo nome. Rinomina il pacchetto o usa un'altra release." }, 409);
     if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato il pacchetto.", status: uploadResponse.status }, 502);
@@ -672,11 +673,10 @@ async function handleApi(request, env) {
       return json({ error: "URL di caricamento GitHub non valido." }, 502);
     }
     uploadUrl.searchParams.set("name", fileName);
-    const bytes = await file.arrayBuffer();
     const uploadResponse = await fetch(uploadUrl.toString(), {
       method: "POST",
       headers: { ...githubHeaders, "Content-Type": acceptedMime },
-      body: bytes
+      body: file.stream()
     });
     if (uploadResponse.status === 422) return json({ error: "GitHub ha rifiutato il file. Riprova con un altro nome." }, 409);
     if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato l'immagine.", status: uploadResponse.status }, 502);

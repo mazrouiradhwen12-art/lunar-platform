@@ -359,7 +359,7 @@ test("admin package upload sends the file to the existing GitHub release and ret
       assert.equal(init.method, "POST");
       assert.equal(new Headers(init.headers).get("Authorization"), "Bearer github-write-token-for-test");
       assert.equal(new Headers(init.headers).get("Content-Type"), "application/octet-stream");
-      assert.ok(init.body instanceof ArrayBuffer);
+      assert.ok(init.body instanceof ReadableStream, "GitHub upload must stream the File body instead of buffering it.");
       return Response.json({
         name: "demo.rpm",
         size: 12,
@@ -442,6 +442,14 @@ test("admin package upload obtains SHA-256 only from the GitHub release asset di
     globalThis.fetch = originalFetch;
   }
 });
+test("package upload enforces the 75 MB cap and streams the File body", async () => {
+  const source = await (await import("node:fs/promises")).readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.ok(source.includes("const maxBytes = 75 * 1024 * 1024;"));
+  assert.ok(source.includes("requestLength > maxBytes + 1024 * 1024"));
+  assert.ok(source.includes("body: file.stream()"));
+  assert.ok(!source.includes("const bytes = await file.arrayBuffer()"));
+});
+
 test("admin package upload rejects files outside EXE and RPM formats", async () => {
   const env = createEnv();
   env.GITHUB_TOKEN = "github-write-token-for-test";
