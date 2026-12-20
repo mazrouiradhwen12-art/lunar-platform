@@ -25,7 +25,9 @@ mkdir -p "$TOP"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
 tar -czf "$TOP/SOURCES/lunar-$VERSION.tar.gz" -C "$PUBLISH" .
 install -m 0644 desktop/packaging/lunar.desktop "$TOP/SOURCES/lunar.desktop"
 install -m 0644 desktop/packaging/lunar.svg "$TOP/SOURCES/lunar.svg"
-rpmbuild -bb --define "_topdir $TOP" desktop/packaging/lunar.spec
+SPEC="$TOP/SPECS/lunar.spec"
+sed "s/^Version:.*/Version:        $VERSION/; s#^Source0:.*#Source0:        lunar-$VERSION.tar.gz#" desktop/packaging/lunar.spec > "$SPEC"
+rpmbuild -bb --define "_topdir $TOP" "$SPEC"
 
 mkdir -p "$ROOT/release"
 find "$TOP/RPMS" -type f -name "lunar-$VERSION-*.rpm" -exec cp -f {} "$ROOT/release/" \;
