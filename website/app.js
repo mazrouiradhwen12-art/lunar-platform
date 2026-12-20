@@ -348,6 +348,7 @@
     }
     const p = app.packages || {};
     for (const [prefix, platform] of [["windows", p.windows], ["rpm", p.rpm]]) {
+      setField(form, prefix + "FileId", platform?.fileId);
       setField(form, prefix + "Url", platform?.url);
       setField(form, prefix + "File", platform?.fileName);
       setField(form, prefix + "Size", platform?.size);
@@ -519,6 +520,7 @@
       return get(name) === "true";
     };
     const pkg = prefix => ({
+      fileId: get(prefix + "FileId"),
       url: get(prefix + "Url"), fileName: get(prefix + "File"), size: get(prefix + "Size"),
       sha256: get(prefix + "Sha").toLowerCase(), releaseUrl: get(prefix + "Release"),
       version: get("version"), releaseTag: get(prefix + "ReleaseTag"), assetId: Number(get(prefix + "AssetId")) || null,
@@ -620,6 +622,7 @@
       }).then(async result => {
         const asset = result.asset || {};
         const prefix = platform === "windows" ? "windows" : "rpm";
+        setField(form, prefix + "FileId", asset.fileId || "");
         setField(form, prefix + "Url", asset.url || "");
         setField(form, prefix + "File", asset.fileName || asset.name || file.name);
         setField(form, prefix + "Size", String(asset.size || file.size));
