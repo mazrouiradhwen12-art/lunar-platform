@@ -3,7 +3,7 @@ run-name: Lunar v2 final build · ${{ github.event_name }} · ${{ github.ref }}
 
 on:
   push:
-    branches: [ "rebuild/lunar-platform-v2" ]
+    branches: [ "rebuild/lunar-platform-v2", "fix/lunar-audit" ]
     tags: [ "v*" ]
     paths:
       - "desktop/**"
@@ -405,13 +405,33 @@ jobs:
 
 
   publish-release:
-    name: Publish signed-off GitHub release assets
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Publish verified GitHub release assets
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/fix/lunar-audit' && contains(github.event.head_commit.message, '[publish-release]'))
     needs: [build-windows, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - name: Validate release tag and project version
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          project_version="$(sed -n 's#.*<Version>\([^<]*\)</Version>.*#\1#p' desktop/Lunar.Desktop.csproj | head -n 1)"
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            release_tag="$REF_NAME"
+          else
+            [[ "$REF_NAME" == "fix/lunar-audit" && "$HEAD_MESSAGE" == *"[publish-release]"* ]]
+            release_tag="v$project_version"
+          fi
+          [[ "$release_tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "${release_tag#v}" == "$project_version" ]]
+          echo "LUNAR_RELEASE_TAG=$release_tag" >> "$GITHUB_ENV"
+          echo "Publishing verified Lunar release $release_tag"
       - name: Download Windows setup artifact
         uses: actions/download-artifact@v4
         with:
@@ -436,8 +456,9 @@ jobs:
       - name: Publish release and attach verified packages
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Lunar ${{ github.ref_name }}
+          tag_name: ${{ env.LUNAR_RELEASE_TAG }}
+          name: Lunar ${{ env.LUNAR_RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
