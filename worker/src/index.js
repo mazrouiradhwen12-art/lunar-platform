@@ -518,6 +518,65 @@ function appRepositoryForUpload(env) {
   }
   return repository;
 }
+async function ensureGitHubDefaultBranch(apiBase, repository, headers) {
+  let repositoryResponse;
+  try {
+    repositoryResponse = await fetch("https://api.github.com/repos/" + repository, { headers });
+  } catch {
+    return { error: "GitHub non raggiungibile mentre si verifica il repository dei pacchetti." };
+  }
+  if (!repositoryResponse.ok) {
+    return { error: "Repository GitHub non leggibile (HTTP " + repositoryResponse.status + "). Verifica accesso e permessi del token sul repository " + repository + "." };
+  }
+  const metadata = await repositoryResponse.json();
+  const branch = String(metadata.default_branch || "main");
+  let branchResponse;
+  try {
+    branchResponse = await fetch(apiBase + "/branches/" + encodeURIComponent(branch), { headers });
+  } catch {
+    return { error: "Connessione GitHub interrotta durante la verifica del branch predefinito." };
+  }
+  if (branchResponse.ok) return { branch };
+  if (branchResponse.status !== 404) {
+    return { error: "Impossibile verificare il branch GitHub (HTTP " + branchResponse.status + ")." };
+  }
+
+  // GitHub cannot create a release in an empty repository. Seed its default
+  // branch with a harmless marker file; this is only done in the configured
+  // environment-specific app repository.
+  let seedResponse;
+  try {
+    seedResponse = await fetch(apiBase + "/contents/.lunar-archive", {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "Initialize Lunar package archive",
+        content: btoa("This repository stores Lunar application release assets.\n")
+      })
+    });
+  } catch {
+    return { error: "Connessione GitHub interrotta durante l'inizializzazione del repository vuoto." };
+  }
+  if (!seedResponse.ok && seedResponse.status !== 422) {
+    const details = await seedResponse.clone().json().catch(() => ({}));
+    const reason = typeof details.message === "string" ? " " + details.message : "";
+    return {
+      error: "Non è stato possibile inizializzare il repository GitHub vuoto (HTTP " + seedResponse.status + "). Verifica il permesso Contents: write." + reason
+    };
+  }
+  // A concurrent first upload may have created the branch while this request
+  // was writing the marker; confirm the branch exists before creating a release.
+  try {
+    branchResponse = await fetch(apiBase + "/branches/" + encodeURIComponent(branch), { headers });
+  } catch {
+    return { error: "Connessione GitHub interrotta dopo l'inizializzazione del repository." };
+  }
+  if (!branchResponse.ok) {
+    return { error: "GitHub non ha creato il branch predefinito dopo l'inizializzazione (HTTP " + branchResponse.status + ")." };
+  }
+  return { branch };
+}
+
 async function uploadPackage(request, env) {
   if (!env.GITHUB_TOKEN) return json({ error: "Caricamento non configurato: manca il token GitHub di scrittura per il repository app di questo ambiente." }, 503);
   let repository;
@@ -568,19 +627,40 @@ async function uploadPackage(request, env) {
     "X-GitHub-Api-Version": "2022-11-28"
   };
   const releaseUrl = apiBase + "/releases/tags/" + encodeURIComponent(tag);
-  let releaseResponse = await fetch(releaseUrl, { headers: githubHeaders });
+  let releaseResponse;
+  try {
+    releaseResponse = await fetch(releaseUrl, { headers: githubHeaders });
+  } catch {
+    await replay.body.cancel();
+    return json({ error: "Connessione all'API GitHub non riuscita durante la lettura della release." }, 502);
+  }
   if (releaseResponse.status === 404) {
-    releaseResponse = await fetch(apiBase + "/releases", {
-      method: "POST",
-      headers: { ...githubHeaders, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        tag_name: tag,
-        name: manifest.name + " " + manifest.version,
-        body: "Pacchetti pubblicati tramite Lunar Admin per " + manifest.name + ".",
-        draft: false,
-        prerelease: true
-      })
-    });
+    const branch = await ensureGitHubDefaultBranch(apiBase, repository, githubHeaders);
+    if (!branch.branch) {
+      await replay.body.cancel();
+      return json({ error: branch.error || "Repository GitHub non pronto per creare una release." }, 502);
+    }
+    try {
+      releaseResponse = await fetch(apiBase + "/releases", {
+        method: "POST",
+        headers: { ...githubHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tag_name: tag,
+          target_commitish: branch.branch,
+          name: manifest.name + " " + manifest.version,
+          body: "Pacchetti pubblicati tramite Lunar Admin per " + manifest.name + ".",
+          draft: false,
+          prerelease: true
+        })
+      });
+    } catch {
+      await replay.body.cancel();
+      return json({ error: "Connessione GitHub interrotta durante la creazione della release." }, 502);
+    }
+    // A concurrent upload may have created this release after our first GET.
+    if (releaseResponse.status === 422) {
+      releaseResponse = await fetch(releaseUrl, { headers: githubHeaders }).catch(() => null);
+    }
   }
   if (!releaseResponse.ok) {
     await replay.body.cancel();
@@ -610,7 +690,14 @@ async function uploadPackage(request, env) {
     return json({ error: "Trasferimento verso GitHub interrotto. Riprova il caricamento." }, 502);
   }
   if (uploadResponse.status === 422) return json({ error: "La release contiene già un file con questo nome. Aggiorna la versione dell'app o rimuovi l'asset precedente." }, 409);
-  if (!uploadResponse.ok) return json({ error: "GitHub non ha accettato il pacchetto.", status: uploadResponse.status }, 502);
+  if (!uploadResponse.ok) {
+    const details = await uploadResponse.clone().json().catch(() => ({}));
+    const reason = typeof details.message === "string" ? " " + details.message : "";
+    const permissionHint = uploadResponse.status === 401 || uploadResponse.status === 403
+      ? " Verifica che il token staging abbia Contents: read and write sul repository " + repository + "."
+      : "";
+    return json({ error: "GitHub non ha accettato il pacchetto (HTTP " + uploadResponse.status + ")." + permissionHint + reason, status: uploadResponse.status }, 502);
+  }
   const asset = await uploadResponse.json();
   let computedSha;
   try { computedSha = await uploadStream.sha256; }
@@ -943,13 +1030,35 @@ async function handleApi(request, env) {
     const storedName = crypto.randomUUID() + "-" + safeOriginal;
     const apiBase = "https://api.github.com/repos/" + repository;
     const headers = { Accept: "application/vnd.github+json", Authorization: "Bearer " + env.GITHUB_TOKEN, "User-Agent": "Lunar-Worker", "X-GitHub-Api-Version": "2022-11-28" };
-    let releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers });
+    let releaseResponse;
+    try {
+      releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers });
+    } catch {
+      await replay.body.cancel();
+      return json({ error: "Connessione all'API GitHub non riuscita durante la lettura della release immagini." }, 502);
+    }
     if (releaseResponse.status === 404 && tag === "lunar-media") {
-      releaseResponse = await fetch(apiBase + "/releases", {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ tag_name: tag, name: "Lunar Media Library", body: "Archivio immagini gestito da Lunar Admin.", draft: false, prerelease: true })
-      });
+      const branch = await ensureGitHubDefaultBranch(apiBase, repository, headers);
+      if (!branch.branch) {
+        await replay.body.cancel();
+        return json({ error: branch.error || "Repository GitHub non pronto per l'archivio immagini." }, 502);
+      }
+      try {
+        releaseResponse = await fetch(apiBase + "/releases", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tag_name: tag, target_commitish: branch.branch, name: "Lunar Media Library",
+            body: "Archivio immagini gestito da Lunar Admin.", draft: false, prerelease: true
+          })
+        });
+      } catch {
+        await replay.body.cancel();
+        return json({ error: "Connessione GitHub interrotta durante la creazione dell'archivio immagini." }, 502);
+      }
+      if (releaseResponse.status === 422) {
+        releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers }).catch(() => null);
+      }
     }
     if (!releaseResponse.ok) {
       await replay.body.cancel();
@@ -994,8 +1103,18 @@ async function handleApi(request, env) {
       await env.DB.prepare("INSERT OR REPLACE INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status, reconciliation_error) VALUES (?, ?, ?, ?, ?, ?, 'image', NULL, ?, ?, NULL, 'reconciliation', ?)")
         .bind(crypto.randomUUID(), repository, release.tag_name, assetId, asset.name || storedName, acceptedMime, receivedSize, computedSha, reason).run();
     };
-    const githubDigest = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
-    const digestMismatch = /^[a-f0-9]{64}$/.test(githubDigest) && githubDigest !== computedSha;
+    let githubDigest = String(asset.digest || "").replace(/^sha256:/i, "").toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(githubDigest)) {
+      try {
+        const refreshed = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(release.tag_name), { headers });
+        if (refreshed.ok) {
+          const current = await refreshed.json();
+          const found = (current.assets || []).find(item => Number(item.id) === assetId);
+          githubDigest = String(found?.digest || "").replace(/^sha256:/i, "").toLowerCase();
+        }
+      } catch {}
+    }
+    const digestMismatch = !/^[a-f0-9]{64}$/.test(githubDigest) || githubDigest !== computedSha;
     if (!Number.isSafeInteger(assetSize) || assetSize !== receivedSize || digestMismatch) {
       let removed = false;
       try {
@@ -1011,8 +1130,8 @@ async function handleApi(request, env) {
       }
       return json({
         error: removed
-          ? (digestMismatch ? "Checksum immagine non corrispondente: asset eliminato." : "Dimensione immagine non corrispondente: asset eliminato.")
-          : "Immagine non verificata e asset non eliminato; registrata per riconciliazione.",
+          ? (digestMismatch ? "Digest SHA-256 GitHub immagine mancante o diverso: asset eliminato." : "Dimensione immagine non corrispondente: asset eliminato.")
+          : "Immagine non verificata (digest GitHub mancante/diverso o dimensione errata) e asset non eliminato; registrata per riconciliazione.",
         reconciliation: !removed
       }, 422);
     }
@@ -1041,10 +1160,25 @@ async function handleApi(request, env) {
     let repo;
     try { repo = appRepositoryForUpload(env); }
     catch (error) { return json({ error: error.message }, 503); }
-    const headers = { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Admin" };
-    if (env.GITHUB_READ_TOKEN) headers.Authorization = "Bearer " + env.GITHUB_READ_TOKEN;
-    const response = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=30", { headers });
-    if (!response.ok) return json({ error: "GitHub API non disponibile.", status: response.status }, 502);
+    const headers = { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Admin", "X-GitHub-Api-Version": "2022-11-28" };
+    // Admin already requires the write token for uploads; it is a safe server-side
+    // fallback when a separate read token is not configured for this private repo.
+    const readToken = env.GITHUB_READ_TOKEN || env.GITHUB_TOKEN;
+    if (readToken) headers.Authorization = "Bearer " + readToken;
+    let response;
+    try {
+      response = await fetch("https://api.github.com/repos/" + repo + "/releases?per_page=30", { headers });
+    } catch {
+      return json({ error: "GitHub non raggiungibile: impossibile caricare l'elenco release." }, 502);
+    }
+    if (!response.ok) {
+      const details = await response.clone().json().catch(() => ({}));
+      const reason = typeof details.message === "string" ? " " + details.message : "";
+      const permissionHint = response.status === 401 || response.status === 403 || response.status === 404
+        ? " Verifica che il token abbia accesso in lettura al repository " + repo + "."
+        : "";
+      return json({ error: "GitHub API non disponibile (HTTP " + response.status + ")." + permissionHint + reason, status: response.status }, 502);
+    }
     const releases = await response.json();
     return json({ releases: releases.map(r => ({
       tag: r.tag_name, name: r.name, url: r.html_url, publishedAt: r.published_at,
