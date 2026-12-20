@@ -38,7 +38,7 @@ public sealed class MainWindow : Window
     private bool _catalogLoading;
     private DateTimeOffset? _catalogCacheSavedAt;
     private readonly DispatcherTimer _autoUpdateTimer = new() { Interval = TimeSpan.FromHours(6) };
-    private readonly DispatcherTimer _catalogRefreshTimer = new() { Interval = TimeSpan.FromMinutes(30) };
+    private readonly DispatcherTimer _catalogRefreshTimer = new() { Interval = TimeSpan.FromMinutes(5) };
     private bool _automaticUpdateCheckRunning;
     private readonly HashSet<string> _activeInstallations = new(StringComparer.OrdinalIgnoreCase);
     private string _lastNotifiedUpdateSignature = "";
@@ -46,11 +46,11 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "Lunar";
-        Width = 1120;
-        Height = 760;
-        MinWidth = 820;
-        MinHeight = 600;
-        Background = Brush.Parse("#F7F8FA");
+        Width = 1180;
+        Height = 780;
+        MinWidth = 860;
+        MinHeight = 620;
+        Background = Brush.Parse("#F5F7F8");
         _configDirectory = GetConfigDirectory();
         LoadLocalState();
         LoadCatalogCache();
@@ -207,7 +207,7 @@ public sealed class MainWindow : Window
         _currentPage = page;
         _pageTitle.Text = page switch
         {
-            "Store" => "Esplora",
+            "Store" => "Store",
             "Libreria" => "La mia libreria",
             "Aggiornamenti" => "Aggiornamenti",
             "Impostazioni" => "Impostazioni",
@@ -215,11 +215,11 @@ public sealed class MainWindow : Window
         };
         _pageSubtitle.Text = page switch
         {
-            "Store" => "Scopri e installa le applicazioni pubblicate nel catalogo Lunar.",
-            "Libreria" => "Applicazioni installate e preferiti salvati su questo dispositivo.",
-            "Aggiornamenti" => "Controlla le nuove versioni delle applicazioni installate.",
-            "Impostazioni" => "Preferenze locali e comportamento degli aggiornamenti.",
-            _ => "Versione e informazioni sul client Lunar."
+            "Store" => "Tutte le applicazioni pubblicate nel catalogo Lunar.",
+            "Libreria" => "Installazioni e preferiti salvati su questo dispositivo.",
+            "Aggiornamenti" => "Nuove versioni disponibili per le tue applicazioni.",
+            "Impostazioni" => "Preferenze, sincronizzazione e informazioni di Lunar.",
+            _ => "Versione e dettagli del client Lunar."
         };
         foreach (var item in _navigationButtons)
         {
@@ -240,11 +240,13 @@ public sealed class MainWindow : Window
 
     private void BuildStore()
     {
-        _pageBody.Children.Add(Heading("Applicazioni", 22));
-        _pageBody.Children.Add(Body("Le applicazioni vengono caricate automaticamente dal catalogo centrale quando vengono pubblicate dal sito Lunar."));
+        _pageBody.Children.Add(Eyebrow("CATALOGO LUNAR"));
+        _pageBody.Children.Add(Heading("Trova la tua prossima app", 24));
+        _pageBody.Children.Add(Body("Le app pubblicate dal sito compaiono qui automaticamente. Il catalogo si sincronizza ogni 5 minuti mentre Lunar è aperto."));
+
         var search = new TextBox
         {
-            Watermark = "Cerca per nome, categoria o sviluppatore…",
+            Watermark = "Cerca app, categoria o sviluppatore…",
             Height = 42,
             FontSize = 12,
             MinWidth = 280,
@@ -259,36 +261,29 @@ public sealed class MainWindow : Window
                     .OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
                 .ToList(),
             SelectedIndex = 0,
-            MinWidth = 180,
-            Height = 42
+            MinWidth = 175,
+            Height = 42,
+            FontSize = 11
         };
-        var refresh = new Button
-        {
-            Content = "Aggiorna",
-            Padding = new Thickness(14, 9),
-            FontSize = 11,
-            Background = Brush.Parse("#26313D"),
-            Foreground = Brushes.White,
-            BorderThickness = new Thickness(0)
-        };
-        refresh.Click += async (_, _) => await LoadCatalogAsync(force: true);
+
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         toolbar.Children.Add(new Border
         {
             Background = Brushes.White,
-            BorderBrush = Brush.Parse("#E4E8EC"),
+            BorderBrush = Brush.Parse("#E5E9EC"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(9, 2),
+            CornerRadius = new CornerRadius(11),
+            Padding = new Thickness(10, 2),
             Child = search
         });
         toolbar.Children.Add(categories);
-        toolbar.Children.Add(refresh);
         _pageBody.Children.Add(toolbar);
-        var count = Label("", 10, "#77818B");
+
+        var count = Label("", 10, "#7B858E");
         _pageBody.Children.Add(count);
-        var results = new StackPanel { Spacing = 12 };
+        var results = new WrapPanel { Orientation = Orientation.Horizontal };
         _pageBody.Children.Add(results);
+
         void RefreshResults()
         {
             results.Children.Clear();
@@ -305,14 +300,28 @@ public sealed class MainWindow : Window
                         || string.Equals(app.Category, category, StringComparison.OrdinalIgnoreCase)))
                 .OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+
             count.Text = shown.Count == 1 ? "1 applicazione" : shown.Count + " applicazioni";
             foreach (var app in shown)
                 results.Children.Add(CreateAppCard(app));
+
             if (shown.Count == 0)
-                results.Children.Add(Body(_catalog.Count == 0
-                    ? "Il catalogo non contiene ancora applicazioni pubblicate. Riprova tra poco o premi Aggiorna."
-                    : "Nessun risultato. Modifica la ricerca o la categoria."));
+            {
+                var message = _catalog.Count == 0
+                    ? "Non ci sono ancora applicazioni pubblicate. Quando ne aggiungi una dal sito Lunar, apparirà qui alla prossima sincronizzazione."
+                    : "Nessuna app trovata. Prova con un altro nome o categoria.";
+                results.Children.Add(new Border
+                {
+                    Background = Brushes.White,
+                    BorderBrush = Brush.Parse("#E8ECEF"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(13),
+                    Padding = new Thickness(20),
+                    Child = Body(message)
+                });
+            }
         }
+
         search.TextChanged += (_, _) => RefreshResults();
         categories.SelectionChanged += (_, _) => RefreshResults();
         RefreshResults();
@@ -433,87 +442,116 @@ public sealed class MainWindow : Window
 
     private Control CreateAppCard(LunarApp app, string? extra = null)
     {
-        var content = new StackPanel { Spacing = 10 };
-        var identity = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 13 };
-        var iconFallback = new TextBlock
-        {
-            Text = string.IsNullOrWhiteSpace(app.Name) ? "L" : app.Name[..1].ToUpperInvariant(),
-            FontSize = 18,
-            FontWeight = FontWeight.Bold,
-            Foreground = Brush.Parse("#52606B"),
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
+        var content = new StackPanel { Spacing = 11 };
+        var identity = new Grid { ColumnDefinitions = new ColumnDefinitions("56,*") };
+
+        var initial = string.IsNullOrWhiteSpace(app.Name) ? "L" : app.Name[..1].ToUpperInvariant();
         var iconContainer = new Border
         {
             Width = 48,
             Height = 48,
-            CornerRadius = new CornerRadius(10),
-            Background = Brush.Parse("#EDF1F4"),
+            CornerRadius = new CornerRadius(13),
+            Background = Brush.Parse("#F0F3F2"),
             ClipToBounds = true,
-            Child = iconFallback
+            Child = new TextBlock
+            {
+                Text = initial,
+                FontSize = 18,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = Brush.Parse("#53645C"),
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            }
         };
         identity.Children.Add(iconContainer);
         _ = LoadRemoteImageIntoAsync(iconContainer, app.Graphics.Icon);
-        var titleStack = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+
+        var titleStack = new StackPanel
+        {
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         titleStack.Children.Add(Heading(app.Name, 15));
         titleStack.Children.Add(Label(string.Join(" · ", new[]
         {
             app.Category,
             app.Developer,
             string.IsNullOrWhiteSpace(app.Version) ? "" : "v" + app.Version
-        }.Where(value => !string.IsNullOrWhiteSpace(value))), 10, "#77818B"));
+        }.Where(value => !string.IsNullOrWhiteSpace(value))), 10, "#7B858E"));
+        Grid.SetColumn(titleStack, 1);
         identity.Children.Add(titleStack);
         content.Children.Add(identity);
+
         if (!string.IsNullOrWhiteSpace(extra))
-            content.Children.Add(Label(extra, 10, "#167B49"));
+            content.Children.Add(Label(extra, 10, "#23744D"));
+
         var description = !string.IsNullOrWhiteSpace(app.ShortDescription)
             ? app.ShortDescription
             : !string.IsNullOrWhiteSpace(app.Subtitle) ? app.Subtitle : app.Description;
         if (!string.IsNullOrWhiteSpace(description))
             content.Children.Add(Body(description));
+
         var platform = EffectivePlatform(app);
         var package = GetPackage(app, platform);
         var valid = package is not null && ValidPackage(package, platform == "windows" ? "windows" : "rpm");
-        content.Children.Add(Label(
-            valid ? "Disponibile per " + (platform == "windows" ? "Windows" : "Fedora / Nobara") + " · pacchetto verificabile"
-                : "Pacchetto non disponibile per questo sistema",
-            10,
-            valid ? "#21734B" : "#8A6870"));
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var platformName = platform == "windows" ? "Windows" : "Fedora / Nobara";
+        var availability = new Border
+        {
+            Background = Brush.Parse(valid ? "#EFF7F1" : "#F5F2F2"),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(9, 6),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = Label(
+                valid ? "Disponibile · " + platformName : "Non disponibile per questo sistema",
+                10,
+                valid ? "#28764D" : "#946B70")
+        };
+        content.Children.Add(availability);
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 7
+        };
         var installLabel = package is null ? "NON DISPONIBILE"
             : !valid ? "PACCHETTO DA VERIFICARE"
             : "INSTALLA PER " + (platform == "windows" ? "WINDOWS" : "FEDORA / NOBARA");
-        actions.Children.Add(AsyncButton(installLabel, () => InstallAppAsync(app),
-            valid ? "#167B49" : "#89929B", valid));
-        actions.Children.Add(ActionButton("Dettagli", () => OpenDetails(app), "#EEF1F4", true, "#303943"));
+        var install = AsyncButton(installLabel, () => InstallAppAsync(app),
+            valid ? "#167B49" : "#92999D", valid);
+        install.MinWidth = 190;
+        actions.Children.Add(install);
+        actions.Children.Add(ActionButton("Dettagli", () => OpenDetails(app), "#F1F4F5", true, "#35413B"));
         actions.Children.Add(ActionButton(_state.Favorites.Contains(app.Id) ? "♥" : "♡", () =>
         {
             if (_state.Favorites.Contains(app.Id)) _state.Favorites.Remove(app.Id);
             else _state.Favorites.Add(app.Id);
             SaveLocalState();
             SetPage(_currentPage);
-        }, "#EEF1F4", true, "#303943"));
+        }, "#F1F4F5", true, "#35413B"));
         content.Children.Add(actions);
+
         var other = new Button
         {
             Content = "Non è il tuo sistema?",
             Background = Brushes.Transparent,
-            Foreground = Brush.Parse("#BD3440"),
-            Padding = new Thickness(0, 4),
+            Foreground = Brush.Parse("#C03943"),
+            Padding = new Thickness(0, 3),
             HorizontalAlignment = HorizontalAlignment.Left,
-            FontSize = 11,
+            FontSize = 10,
             BorderThickness = new Thickness(0)
         };
         other.Click += async (_, _) => await ChoosePlatformAsync(app);
         content.Children.Add(other);
+
         return new Border
         {
+            Width = 360,
+            Margin = new Thickness(0, 0, 12, 12),
             Background = Brushes.White,
-            BorderBrush = Brush.Parse("#E5E9ED"),
+            BorderBrush = Brush.Parse("#E7EBED"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(16),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(15),
             Child = content
         };
     }
