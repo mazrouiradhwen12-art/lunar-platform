@@ -447,18 +447,26 @@ export async function releaseDownload(request, env, context) {
       return new Response("Nome immagine non consentito.", { status: 400 });
     }
 
-    const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag), repository);
-    const asset = findAsset(release, fileName);
-    // Image previews are not executable packages; GitHub digest is optional for media assets.
-    // Use the immutable GitHub asset ID as the cache identity when a legacy image has no digest.
-    const cacheIdentity = asset ? releaseDigest(asset) || "media" : "";
-    if (!asset
-      || !Number.isSafeInteger(Number(asset.size))
-      || Number(asset.size) < 1 || Number(asset.size) > 10 * 1024 * 1024
-      || !String(asset.content_type || "").toLowerCase().startsWith("image/")) {
-      return new Response("Asset immagine non valido o troppo grande.", { status: 415 });
+    const file = await env.DB.prepare(
+      "SELECT github_asset_id, file_name, content_type, size_bytes, sha256, status FROM lunar_files WHERE github_repository=? AND release_tag=? AND file_name=? AND file_kind='image'"
+    ).bind(repository, tag, fileName).first();
+    if (!file || file.status !== "active") {
+      return new Response("Immagine non trovata o non attiva nell'archivio Lunar.", { status: 404 });
     }
-    return streamReleaseAsset(request, env, asset, cacheIdentity, context, true, repository);
+    const asset = {
+      id: Number(file.github_asset_id),
+      name: file.file_name,
+      content_type: file.content_type,
+      size: Number(file.size_bytes)
+    };
+    const digest = String(file.sha256 || "").toLowerCase();
+    if (!Number.isSafeInteger(asset.id) || asset.id < 1
+      || !Number.isSafeInteger(asset.size) || asset.size < 1 || asset.size > 10 * 1024 * 1024
+      || !String(asset.content_type || "").toLowerCase().startsWith("image/")
+      || !/^[a-f0-9]{64}$/.test(digest)) {
+      return new Response("Metadati immagine non validi nell'archivio Lunar.", { status: 415 });
+    }
+    return streamReleaseAsset(request, env, asset, digest, context, true, repository);
   }
 
   return new Response("Download non trovato.", { status: 404 });
