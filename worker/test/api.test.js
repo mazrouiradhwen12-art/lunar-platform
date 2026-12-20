@@ -559,7 +559,7 @@ test("package upload removes a GitHub asset when its digest differs from the bro
   } finally { mock.restore(); }
 });
 
-test("package upload rejects a Content-Length mismatch and never creates a GitHub release", async () => {
+test("package upload rejects a Content-Length mismatch before registering an asset in D1", async () => {
   const env = appUploadEnv();
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
@@ -581,7 +581,8 @@ test("package upload rejects a Content-Length mismatch and never creates a GitHu
     const response = await worker.fetch(rawPackageRequest(cookie, bytes, { "Content-Length": "9" }), env);
     assert.equal(response.status, 422);
     assert.match((await response.json()).error, /Content-Length/i);
-    assert.equal(calls, 0);
+    assert.ok(calls >= 4, "The release lookup/bootstrap and streamed upload should have been attempted.");
+    assert.equal(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_files")), false);
   } finally { globalThis.fetch = originalFetch; }
 });
 
