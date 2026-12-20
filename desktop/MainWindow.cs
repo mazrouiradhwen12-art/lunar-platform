@@ -1446,29 +1446,8 @@ public sealed class MainWindow : Window
             ? rpm : null;
     }
 
-    private static bool SupportsArchitecture(PackageInfo package, IEnumerable<string> compatibilityArchitectures)
-    {
-        var advertised = package.Architectures
-            .Concat(compatibilityArchitectures)
-            .Select(NormalizeArchitecture)
-            .Where(value => value.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var host = NormalizeArchitecture(RuntimeInformation.OSArchitecture.ToString());
-
-        // The current published Lunar installers are x64-only. An explicit catalog
-        // architecture list may add support for another architecture in a later release.
-        return advertised.Count > 0 ? advertised.Contains(host) : host == "x64";
-    }
-
-    private static string NormalizeArchitecture(string value) =>
-        value.Trim().ToLowerInvariant() switch
-        {
-            "x64" or "x86_64" or "amd64" or "x86-64" => "x64",
-            "arm64" or "aarch64" => "arm64",
-            "x86" or "i386" or "i686" => "x86",
-            _ => value.Trim().ToLowerInvariant()
-        };
+    private static bool SupportsArchitecture(PackageInfo package, IEnumerable<string> compatibilityArchitectures) =>
+        PlatformCompatibilityRules.SupportsArchitecture(package, compatibilityArchitectures, RuntimeInformation.OSArchitecture);
 
     private static bool ValidPackage(PackageInfo package, string routePlatform) =>
         PackageInstaller.IsWorkerPackageUrl(package.Url, routePlatform, package.Sha256) &&
