@@ -607,15 +607,21 @@ async function uploadPackage(request, env) {
   catch { return json({ error: "Manifest applicazione non valido." }, 500); }
 
   let replay;
-  try { replay = await replayBodyAfterMagic(request); }
+  // RPM validation reads the complete 96-byte lead plus its first signature
+  // header prefix. Checking only ED AB EE DB accepts arbitrary/random files.
+  try { replay = await replayBodyAfterMagic(request, isRpm ? 112 : 4); }
   catch (error) { return json({ error: error.message }, 400); }
   const magic = replay.magic;
+  const validRpm = isRpm
+    && magic[0] === 0xed && magic[1] === 0xab && magic[2] === 0xee && magic[3] === 0xdb
+    && magic[4] === 3 && magic[5] === 0
+    && magic[96] === 0x8e && magic[97] === 0xad && magic[98] === 0xe8 && magic[99] === 0x01;
   const validMagic = isExe
     ? magic[0] === 0x4d && magic[1] === 0x5a
-    : magic[0] === 0xed && magic[1] === 0xab && magic[2] === 0xee && magic[3] === 0xdb;
+    : validRpm;
   if (!validMagic) {
     await replay.body.cancel();
-    return json({ error: isExe ? "Firma EXE MZ non valida." : "Firma RPM ED AB EE DB non valida." }, 400);
+    return json({ error: isExe ? "Firma EXE MZ non valida." : "Struttura RPM non valida: lead RPM 3.0 o header firma assente." }, 400);
   }
 
   const uploadStream = limitAndDigestUpload(replay.body, 75 * 1024 * 1024, declared.size);
