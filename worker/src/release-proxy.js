@@ -355,28 +355,59 @@ export async function releaseDownload(request, env, context) {
       ? manifest.compatibility?.windows?.available === true
       : manifest.compatibility?.fedora?.available === true
         || manifest.compatibility?.nobara?.available === true;
-
-    const tag = String(packageInfo?.releaseTag || "");
-    const fileName = String(packageInfo?.fileName || "");
-    const expectedDigest = String(packageInfo?.sha256 || "").toLowerCase();
-
-    if (!available || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
-      || !validAssetName(fileName, platform === "windows" ? /\.exe$/i : /\.rpm$/i)
-      || !/^[a-f0-9]{64}$/.test(expectedDigest)) {
+    if (!available || !packageInfo) {
       return new Response("Pacchetto non disponibile per la piattaforma selezionata.", { status: 404 });
     }
 
+    let tag = "";
+    let fileName = "";
+    let expectedDigest = "";
+    let expectedSize = 0;
+    let expectedAssetId = null;
+
+    if (packageInfo.fileId) {
+      // New manifests carry only a fileId. lunar_files is the sole source of
+      // package metadata; reject stale, cross-app, cross-platform or cross-env refs.
+      const file = await env.DB.prepare(
+        "SELECT github_repository, release_tag, github_asset_id, file_name, size_bytes, sha256, app_id, platform, file_kind, status FROM lunar_files WHERE id=?"
+      ).bind(String(packageInfo.fileId)).first();
+      if (!file || file.status !== "active" || file.file_kind !== "package"
+        || file.github_repository !== repository || file.app_id !== id
+        || file.platform !== platform || !Number.isSafeInteger(Number(file.github_asset_id))
+        || Number(file.github_asset_id) < 1) {
+        return new Response("Riferimento pacchetto non valido o non attivo nell'archivio Lunar.", { status: 404 });
+      }
+      tag = String(file.release_tag || "");
+      fileName = String(file.file_name || "");
+      expectedDigest = String(file.sha256 || "").toLowerCase();
+      expectedSize = Number(file.size_bytes);
+      expectedAssetId = Number(file.github_asset_id);
+    } else {
+      // Legacy manifests remain readable until migrated; all new uploads use fileId.
+      tag = String(packageInfo.releaseTag || "");
+      fileName = String(packageInfo.fileName || "");
+      expectedDigest = String(packageInfo.sha256 || "").toLowerCase();
+      expectedSize = Number(packageInfo.size);
+      expectedAssetId = packageInfo.assetId ? Number(packageInfo.assetId) : null;
+    }
+
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
+      || !validAssetName(fileName, platform === "windows" ? /\.exe$/i : /\.rpm$/i)
+      || !/^[a-f0-9]{64}$/.test(expectedDigest)
+      || !Number.isSafeInteger(expectedSize) || expectedSize < 1) {
+      return new Response("Metadati pacchetto non validi nell'archivio Lunar.", { status: 409 });
+    }
     if (url.searchParams.get("sha256") !== expectedDigest) {
       return new Response("Riferimento pacchetto scaduto. Aggiorna il catalogo.", { status: 409 });
     }
 
     const release = await githubJson(env, "releases/tags/" + encodeURIComponent(tag), repository);
-    const asset = findAsset(release, fileName);
+    const asset = expectedAssetId
+      ? (release.assets || []).find(item => Number(item.id) === expectedAssetId && item.name === fileName)
+      : findAsset(release, fileName);
     const digest = asset ? releaseDigest(asset) : "";
-    if (!asset || !digest || digest !== expectedDigest
-      || Number(asset.size) !== Number(packageInfo.size)
-      || (packageInfo.assetId && Number(asset.id) !== Number(packageInfo.assetId))) {
-      return new Response("L'asset GitHub non corrisponde a versione, dimensione o checksum del catalogo.", { status: 409 });
+    if (!asset || !digest || digest !== expectedDigest || Number(asset.size) !== expectedSize) {
+      return new Response("L'asset GitHub non corrisponde a ID, dimensione o checksum registrati nell'archivio Lunar.", { status: 409 });
     }
     return streamReleaseAsset(request, env, asset, digest, context, false, repository);
   }
