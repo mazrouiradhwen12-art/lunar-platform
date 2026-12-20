@@ -279,22 +279,30 @@ test("release proxy never buffers asset bodies with arrayBuffer or text", async 
 });
 
 
-test("media proxy streams image assets even when GitHub does not provide an asset digest", async () => {
+test("media proxy resolves image metadata from D1 and streams the registered GitHub asset", async () => {
+  const digest = "a".repeat(64);
+  const mediaEnv = {
+    ...env,
+    DB: {
+      prepare(sql) {
+        return {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          async first() {
+            assert.match(sql, /FROM lunar_files/);
+            assert.deepEqual(this.values, ["mazrouiradhwen12-art/lunar-apps", "lunar-media", "icon.png"]);
+            return {
+              github_asset_id: 99, file_name: "icon.png", content_type: "image/png",
+              size_bytes: 8, sha256: digest, status: "active"
+            };
+          },
+          async run() { return { success: true }; }
+        };
+      }
+    }
+  };
   const restoreFetch = withFetch(async (input, init = {}) => {
     const url = new URL(String(input));
-    if (url.pathname.endsWith("/releases/tags/lunar-media")) {
-      assert.equal(new Headers(init.headers).get("Authorization"), "Bearer test-only-read-token");
-      return Response.json({
-        tag_name: "lunar-media",
-        assets: [{
-          id: 99,
-          name: "icon.png",
-          size: 8,
-          digest: null,
-          content_type: "image/png"
-        }]
-      });
-    }
     if (url.pathname.endsWith("/releases/assets/99")) {
       return new Response(null, {
         status: 302,
@@ -312,7 +320,7 @@ test("media proxy streams image assets even when GitHub does not provide an asse
   try {
     const response = await releaseDownload(
       new Request("https://lunar.example/media/lunar-media/icon.png"),
-      env
+      mediaEnv
     );
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("Content-Type"), "image/png");
