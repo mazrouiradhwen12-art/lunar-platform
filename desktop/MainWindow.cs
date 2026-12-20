@@ -28,31 +28,34 @@ public sealed class MainWindow : Window
     private readonly LocalState _state = new();
     private readonly List<LunarApp> _catalog = [];
     private readonly TextBlock _status = new() { Foreground = Brush.Parse("#687385"), FontSize = 11 };
-    private readonly TextBlock _pageTitle = new() { FontSize = 26, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#20242B") };
+    private readonly TextBlock _pageTitle = new() { FontSize = 25, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#20242B") };
+    private readonly TextBlock _pageSubtitle = new() { FontSize = 11, Foreground = Brush.Parse("#77818B") };
     private readonly StackPanel _pageBody = new() { Spacing = 16 };
+    private readonly Dictionary<string, Button> _navigationButtons = new(StringComparer.OrdinalIgnoreCase);
     private readonly ScrollViewer _pageScroll;
     private readonly string _configDirectory;
     private string _currentPage = "Home";
     private bool _catalogLoading;
     private DateTimeOffset? _catalogCacheSavedAt;
     private readonly DispatcherTimer _autoUpdateTimer = new() { Interval = TimeSpan.FromHours(6) };
+    private readonly DispatcherTimer _catalogRefreshTimer = new() { Interval = TimeSpan.FromMinutes(30) };
     private bool _automaticUpdateCheckRunning;
     private readonly HashSet<string> _activeInstallations = new(StringComparer.OrdinalIgnoreCase);
     private string _lastNotifiedUpdateSignature = "";
 
     public MainWindow()
     {
-        Title = "Lunar Software Center";
-        Width = 1080;
-        Height = 740;
-        MinWidth = 760;
-        MinHeight = 560;
-        Background = Brush.Parse("#F6F7F8");
+        Title = "Lunar";
+        Width = 1120;
+        Height = 760;
+        MinWidth = 820;
+        MinHeight = 600;
+        Background = Brush.Parse("#F7F8FA");
         _configDirectory = GetConfigDirectory();
         LoadLocalState();
         LoadCatalogCache();
 
-        var shell = new Grid { ColumnDefinitions = new ColumnDefinitions("218,*") };
+        var shell = new Grid { ColumnDefinitions = new ColumnDefinitions("196,*") };
         var sidebar = CreateSidebar();
         Grid.SetColumn(sidebar, 0);
         shell.Children.Add(sidebar);
@@ -62,16 +65,8 @@ public sealed class MainWindow : Window
             Background = Brushes.White,
             BorderBrush = Brush.Parse("#E5E8EB"),
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(28, 20),
-            Child = new StackPanel
-            {
-                Spacing = 5,
-                Children =
-                {
-                    _pageTitle,
-                    new TextBlock { Text = "Catalogo software · Preferenze salvate su questo PC", FontSize = 11, Foreground = Brush.Parse("#79828C") }
-                }
-            }
+            Padding = new Thickness(28, 18),
+            Child = CreateHeaderContent()
         };
         Grid.SetRow(header, 0);
         main.Children.Add(header);
@@ -93,11 +88,17 @@ public sealed class MainWindow : Window
         Content = shell;
 
         _autoUpdateTimer.Tick += async (_, _) => await CheckAutomaticUpdatesAsync(refreshCatalog: true);
-        Closed += (_, _) => _autoUpdateTimer.Stop();
+        _catalogRefreshTimer.Tick += async (_, _) => await LoadCatalogAsync(force: true);
+        Closed += (_, _) =>
+        {
+            _autoUpdateTimer.Stop();
+            _catalogRefreshTimer.Stop();
+        };
         Opened += async (_, _) =>
         {
-            SetPage("Home");
+            SetPage("Store");
             await LoadCatalogAsync();
+            _catalogRefreshTimer.Start();
             ConfigureAutoUpdateTimer();
             if (_state.UpdateMode == "auto")
                 await CheckAutomaticUpdatesAsync(refreshCatalog: false);
@@ -106,188 +107,257 @@ public sealed class MainWindow : Window
 
     private Control CreateSidebar()
     {
-        var stack = new StackPanel { Spacing = 7, Margin = new Thickness(14, 18), VerticalAlignment = VerticalAlignment.Stretch };
-        var brand = new StackPanel { Spacing = 4, Margin = new Thickness(8, 8, 8, 24) };
-        brand.Children.Add(new TextBlock { Text = "☾  L U N A R", FontSize = 19, FontWeight = FontWeight.Bold, Foreground = Brushes.White });
-        brand.Children.Add(new TextBlock { Text = "SOFTWARE CENTER", FontSize = 9, Foreground = Brush.Parse("#AEB9C4"), LetterSpacing = 1.4 });
+        var stack = new StackPanel
+        {
+            Spacing = 7,
+            Margin = new Thickness(13, 20),
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        var brand = new StackPanel { Spacing = 4, Margin = new Thickness(9, 8, 8, 25) };
+        brand.Children.Add(new TextBlock
+        {
+            Text = "Lunar",
+            FontSize = 24,
+            FontWeight = FontWeight.Bold,
+            Foreground = Brush.Parse("#20242B")
+        });
+        brand.Children.Add(new TextBlock
+        {
+            Text = "SOFTWARE STORE",
+            FontSize = 9,
+            Foreground = Brush.Parse("#89939D"),
+            LetterSpacing = 1.5
+        });
         stack.Children.Add(brand);
-        foreach (var page in new[] { "Home", "Store", "Categorie", "La mia libreria", "Download", "Aggiornamenti", "Preferiti" })
+        AddNavigationButton(stack, "Store");
+        AddNavigationButton(stack, "Libreria");
+        AddNavigationButton(stack, "Aggiornamenti");
+        stack.Children.Add(new Border
         {
-            var button = new Button
-            {
-                Content = page,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Background = Brushes.Transparent,
-                Foreground = Brush.Parse("#E2E7EC"),
-                Padding = new Thickness(13, 11),
-                FontSize = 12,
-                BorderThickness = new Thickness(0)
-            };
-            button.Click += (_, _) => SetPage(page);
-            stack.Children.Add(button);
-        }
-        var spacer = new Border { Height = 1, Background = Brush.Parse("#43505C"), Margin = new Thickness(7, 18) };
-        stack.Children.Add(spacer);
-        foreach (var page in new[] { "Impostazioni", "Informazioni" })
-        {
-            var button = new Button
-            {
-                Content = page,
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                Background = Brushes.Transparent,
-                Foreground = Brush.Parse("#E2E7EC"),
-                Padding = new Thickness(13, 11),
-                FontSize = 12,
-                BorderThickness = new Thickness(0)
-            };
-            button.Click += (_, _) => SetPage(page);
-            stack.Children.Add(button);
-        }
-        var bottom = new StackPanel { Spacing = 5, Margin = new Thickness(9, 25, 8, 8) };
-        bottom.Children.Add(new TextBlock { Text = HostName(), FontSize = 10, Foreground = Brush.Parse("#D9E0E6") });
-        bottom.Children.Add(new TextBlock { Text = RuntimeInformation.OSArchitecture.ToString(), FontSize = 9, Foreground = Brush.Parse("#AEB9C4") });
+            Height = 1,
+            Background = Brush.Parse("#E8EBEF"),
+            Margin = new Thickness(7, 16, 7, 13)
+        });
+        AddNavigationButton(stack, "Impostazioni");
+        AddNavigationButton(stack, "Informazioni");
+        var bottom = new StackPanel { Spacing = 5, Margin = new Thickness(9, 30, 8, 8) };
+        bottom.Children.Add(new TextBlock { Text = HostName(), FontSize = 10, Foreground = Brush.Parse("#69747F") });
+        bottom.Children.Add(new TextBlock { Text = RuntimeInformation.OSArchitecture.ToString(), FontSize = 9, Foreground = Brush.Parse("#89939D") });
         stack.Children.Add(bottom);
-        return new Border { Background = Brush.Parse("#26313D"), Child = stack };
+        return new Border
+        {
+            Background = Brushes.White,
+            BorderBrush = Brush.Parse("#E6E9ED"),
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Child = stack
+        };
+    }
+
+    private void AddNavigationButton(StackPanel stack, string page)
+    {
+        var button = new Button
+        {
+            Content = page,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Background = Brushes.Transparent,
+            Foreground = Brush.Parse("#56616D"),
+            Padding = new Thickness(13, 11),
+            FontSize = 12,
+            BorderThickness = new Thickness(0)
+        };
+        button.Click += (_, _) => SetPage(page);
+        _navigationButtons[page] = button;
+        stack.Children.Add(button);
+    }
+
+    private Button CreateSyncButton()
+    {
+        var button = new Button
+        {
+            Content = "↻  Sincronizza",
+            Padding = new Thickness(14, 9),
+            FontSize = 11,
+            Background = Brush.Parse("#EEF4EF"),
+            Foreground = Brush.Parse("#216B45"),
+            BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        button.Click += async (_, _) => await LoadCatalogAsync(force: true);
+        return button;
+    }
+
+    private Control CreateHeaderContent()
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var title = new StackPanel
+        {
+            Spacing = 5,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { _pageTitle, _pageSubtitle }
+        };
+        var sync = CreateSyncButton();
+        Grid.SetColumn(sync, 1);
+        grid.Children.Add(title);
+        grid.Children.Add(sync);
+        return grid;
     }
 
     private void SetPage(string page)
     {
         _currentPage = page;
-        _pageTitle.Text = page;
+        _pageTitle.Text = page switch
+        {
+            "Store" => "Esplora",
+            "Libreria" => "La mia libreria",
+            "Aggiornamenti" => "Aggiornamenti",
+            "Impostazioni" => "Impostazioni",
+            _ => "Informazioni"
+        };
+        _pageSubtitle.Text = page switch
+        {
+            "Store" => "Scopri e installa le applicazioni pubblicate nel catalogo Lunar.",
+            "Libreria" => "Applicazioni installate e preferiti salvati su questo dispositivo.",
+            "Aggiornamenti" => "Controlla le nuove versioni delle applicazioni installate.",
+            "Impostazioni" => "Preferenze locali e comportamento degli aggiornamenti.",
+            _ => "Versione e informazioni sul client Lunar."
+        };
+        foreach (var item in _navigationButtons)
+        {
+            var active = string.Equals(item.Key, page, StringComparison.OrdinalIgnoreCase);
+            item.Value.Background = active ? Brush.Parse("#EDF5EF") : Brushes.Transparent;
+            item.Value.Foreground = active ? Brush.Parse("#176B43") : Brush.Parse("#56616D");
+        }
         _pageBody.Children.Clear();
         switch (page)
         {
-            case "Home": BuildHome(); break;
             case "Store": BuildStore(); break;
-            case "Categorie": BuildCategories(); break;
-            case "La mia libreria": BuildLibrary(); break;
-            case "Download": BuildDownloads(); break;
+            case "Libreria": BuildLibrary(); break;
             case "Aggiornamenti": BuildUpdates(); break;
-            case "Preferiti": BuildFavorites(); break;
             case "Impostazioni": BuildSettings(); break;
             default: BuildAbout(); break;
         }
     }
 
-    private void BuildHome()
-    {
-        var welcome = Card();
-        welcome.Child = new StackPanel
-        {
-            Spacing = 10,
-            Children =
-            {
-                Eyebrow("IL TUO SOFTWARE, IN UN SOLO POSTO"),
-                Heading("Benvenuto in Lunar", 27),
-                Body("Trova applicazioni, controlla i sistemi supportati e installa i pacchetti verificati dal catalogo centrale."),
-                Label("Sistema rilevato: " + HostName() + "  ·  Preferenza Store: " + PreferredPlatformName(), 11, "#687385"),
-                ActionButton("Apri Software Store", () => SetPage("Store"), "#167B49")
-            }
-        };
-        _pageBody.Children.Add(welcome);
-        var updateCount = _catalog.Count(app =>
-            _state.InstalledVersions.TryGetValue(app.Id, out var installed)
-            && !string.Equals(installed, app.Version, StringComparison.OrdinalIgnoreCase));
-        if (_state.UpdateMode == "auto" && updateCount > 0)
-            _pageBody.Children.Add(Body(updateCount + " aggiornamenti disponibili. Apri la sezione Aggiornamenti: Lunar chiederà conferma prima di installarli."));
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        row.Children.Add(StatCard("Applicazioni", _catalog.Count.ToString()));
-        row.Children.Add(StatCard("Preferiti", _state.Favorites.Count.ToString()));
-        row.Children.Add(StatCard("Download", _state.Downloads.Count.ToString()));
-        _pageBody.Children.Add(row);
-        _pageBody.Children.Add(Heading("In evidenza", 19));
-        foreach (var app in _catalog.Take(3)) _pageBody.Children.Add(CreateAppCard(app));
-        if (_catalog.Count == 0) _pageBody.Children.Add(Body("Il catalogo è vuoto oppure il servizio non è ancora stato configurato."));
-    }
-
     private void BuildStore()
     {
-        _pageBody.Children.Add(Body("Cerca nel catalogo. Il pulsante verde usa il sistema preferito e mostra un'alternativa quando un'app non è disponibile per quella piattaforma."));
-        var search = new TextBox { Watermark = "Cerca applicazioni…", Height = 42, FontSize = 13 };
+        _pageBody.Children.Add(Heading("Applicazioni", 22));
+        _pageBody.Children.Add(Body("Le applicazioni vengono caricate automaticamente dal catalogo centrale quando vengono pubblicate dal sito Lunar."));
+        var search = new TextBox
+        {
+            Watermark = "Cerca per nome, categoria o sviluppatore…",
+            Height = 42,
+            FontSize = 12,
+            MinWidth = 280,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
         var categories = new ComboBox
         {
-            ItemsSource = new[] { "Tutte le categorie" }.Concat(_catalog.Select(a => a.Category).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().OrderBy(x => x)).ToList(),
+            ItemsSource = new[] { "Tutte le categorie" }
+                .Concat(_catalog.Select(app => app.Category)
+                    .Where(value => !string.IsNullOrWhiteSpace(value))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
+                .ToList(),
             SelectedIndex = 0,
-            MinWidth = 190
+            MinWidth = 180,
+            Height = 42
         };
+        var refresh = new Button
+        {
+            Content = "Aggiorna",
+            Padding = new Thickness(14, 9),
+            FontSize = 11,
+            Background = Brush.Parse("#26313D"),
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0)
+        };
+        refresh.Click += async (_, _) => await LoadCatalogAsync(force: true);
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        toolbar.Children.Add(new Border { Child = search, MinWidth = 280, HorizontalAlignment = HorizontalAlignment.Stretch });
+        toolbar.Children.Add(new Border
+        {
+            Background = Brushes.White,
+            BorderBrush = Brush.Parse("#E4E8EC"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(9, 2),
+            Child = search
+        });
         toolbar.Children.Add(categories);
+        toolbar.Children.Add(refresh);
         _pageBody.Children.Add(toolbar);
+        var count = Label("", 10, "#77818B");
+        _pageBody.Children.Add(count);
         var results = new StackPanel { Spacing = 12 };
         _pageBody.Children.Add(results);
-        void Refresh()
+        void RefreshResults()
         {
             results.Children.Clear();
             var query = (search.Text ?? "").Trim();
             var category = categories.SelectedItem?.ToString();
-            var shown = _catalog.Where(app =>
-                (string.IsNullOrWhiteSpace(query) || (app.Name + " " + app.Category + " " + app.Developer + " " + app.Description).Contains(query, StringComparison.OrdinalIgnoreCase)) &&
-                (string.IsNullOrEmpty(category) || category == "Tutte le categorie" || app.Category == category));
-            foreach (var app in shown) results.Children.Add(CreateAppCard(app));
-            if (results.Children.Count == 0) results.Children.Add(Body(_catalog.Count == 0 ? "Nessuna applicazione pubblicata al momento." : "Nessun risultato. Prova a modificare la ricerca."));
+            var shown = _catalog
+                .Where(app =>
+                    (string.IsNullOrWhiteSpace(query)
+                        || string.Join(" ", app.Name, app.Category, app.Developer,
+                            app.ShortDescription, app.Subtitle, app.Description)
+                            .Contains(query, StringComparison.OrdinalIgnoreCase))
+                    && (string.IsNullOrEmpty(category)
+                        || category == "Tutte le categorie"
+                        || string.Equals(app.Category, category, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            count.Text = shown.Count == 1 ? "1 applicazione" : shown.Count + " applicazioni";
+            foreach (var app in shown)
+                results.Children.Add(CreateAppCard(app));
+            if (shown.Count == 0)
+                results.Children.Add(Body(_catalog.Count == 0
+                    ? "Il catalogo non contiene ancora applicazioni pubblicate. Riprova tra poco o premi Aggiorna."
+                    : "Nessun risultato. Modifica la ricerca o la categoria."));
         }
-        search.TextChanged += (_, _) => Refresh();
-        categories.SelectionChanged += (_, _) => Refresh();
-        Refresh();
-    }
-
-    private void BuildCategories()
-    {
-        var groups = _catalog.GroupBy(a => string.IsNullOrWhiteSpace(a.Category) ? "Altro" : a.Category).OrderBy(g => g.Key);
-        foreach (var group in groups)
-        {
-            _pageBody.Children.Add(Heading(group.Key, 18));
-            foreach (var app in group) _pageBody.Children.Add(CreateAppCard(app));
-        }
-        if (_catalog.Count == 0) _pageBody.Children.Add(Body("Le categorie appariranno quando saranno pubblicate applicazioni."));
+        search.TextChanged += (_, _) => RefreshResults();
+        categories.SelectionChanged += (_, _) => RefreshResults();
+        RefreshResults();
     }
 
     private void BuildLibrary()
     {
-        _pageBody.Children.Add(Body("Libreria locale delle applicazioni installate attraverso Lunar. Non vengono rimossi o modificati programmi esterni al catalogo."));
-        var installed = _state.InstalledVersions;
-        foreach (var app in _catalog.Where(a => installed.ContainsKey(a.Id)))
-            _pageBody.Children.Add(CreateAppCard(app, "Installata · versione " + installed[app.Id]));
-        if (installed.Count == 0) _pageBody.Children.Add(Body("Non hai ancora registrato applicazioni installate da Lunar."));
-    }
-
-    private void BuildDownloads()
-    {
-        _pageBody.Children.Add(Body("Cronologia dei download avviati da Lunar."));
-        foreach (var item in _state.Downloads.OrderByDescending(x => x.UpdatedAt).Take(100))
-        {
-            var line = Card();
-            line.Child = new StackPanel
-            {
-                Spacing = 5,
-                Children =
-                {
-                    Heading(item.AppName, 15),
-                    Label(item.FileName + "  ·  " + item.Platform + "  ·  " + item.Version, 10, "#687385"),
-                    Label(item.Status + "  ·  " + item.UpdatedAt.ToLocalTime().ToString("g"), 10, "#687385")
-                }
-            };
-            _pageBody.Children.Add(line);
-        }
-        if (_state.Downloads.Count == 0) _pageBody.Children.Add(Body("Nessun download ancora effettuato."));
+        var installed = _catalog
+            .Where(app => _state.InstalledVersions.ContainsKey(app.Id))
+            .OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var favorites = _catalog
+            .Where(app => _state.Favorites.Contains(app.Id))
+            .OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        _pageBody.Children.Add(Heading("Installate", 18));
+        foreach (var app in installed)
+            _pageBody.Children.Add(CreateAppCard(app, "Installata · versione " + _state.InstalledVersions[app.Id]));
+        if (installed.Count == 0)
+            _pageBody.Children.Add(Body("Le applicazioni installate tramite Lunar appariranno qui."));
+        _pageBody.Children.Add(Heading("Preferite", 18));
+        foreach (var app in favorites)
+            _pageBody.Children.Add(CreateAppCard(app, "Preferita"));
+        if (favorites.Count == 0)
+            _pageBody.Children.Add(Body("Puoi salvare un'app con il simbolo del cuore nella sua scheda."));
     }
 
     private void BuildUpdates()
     {
-        _pageBody.Children.Add(Body("Lunar confronta le versioni del catalogo con quelle registrate nella libreria locale. L'installazione di un aggiornamento richiede sempre conferma."));
-        var updates = _catalog.Where(app => _state.InstalledVersions.TryGetValue(app.Id, out var installed) && !string.Equals(installed, app.Version, StringComparison.OrdinalIgnoreCase)).ToList();
-        foreach (var app in updates) _pageBody.Children.Add(CreateAppCard(app, "Nuova versione: " + app.Version + " · Installata: " + _state.InstalledVersions[app.Id]));
-        if (updates.Count == 0) _pageBody.Children.Add(Body("Non risultano aggiornamenti per le applicazioni registrate nella libreria."));
-        _pageBody.Children.Add(AsyncButton("Controlla di nuovo", async () => { await LoadCatalogAsync(force: true); SetPage("Aggiornamenti"); }, "#26313D"));
-    }
-
-    private void BuildFavorites()
-    {
-        _pageBody.Children.Add(Body("Le applicazioni preferite vengono salvate localmente."));
-        var list = _catalog.Where(a => _state.Favorites.Contains(a.Id)).ToList();
-        foreach (var app in list) _pageBody.Children.Add(CreateAppCard(app));
-        if (list.Count == 0) _pageBody.Children.Add(Body("Non hai ancora aggiunto applicazioni ai preferiti."));
+        _pageBody.Children.Add(Body("Le versioni vengono confrontate con quelle registrate nella libreria locale. L'installazione richiede sempre conferma."));
+        var updates = _catalog
+            .Where(app => _state.InstalledVersions.TryGetValue(app.Id, out var installed)
+                && !string.Equals(installed, app.Version, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var app in updates)
+            _pageBody.Children.Add(CreateAppCard(app,
+                "Nuova versione " + app.Version + " · Installata " + _state.InstalledVersions[app.Id]));
+        if (updates.Count == 0)
+            _pageBody.Children.Add(Body("Non ci sono aggiornamenti disponibili."));
+        _pageBody.Children.Add(AsyncButton("Controlla aggiornamenti", async () =>
+        {
+            await LoadCatalogAsync(force: true);
+            SetPage("Aggiornamenti");
+        }, "#26313D"));
     }
 
     private void BuildSettings()
@@ -355,59 +425,82 @@ public sealed class MainWindow : Window
         _pageBody.Children.Add(SettingRow("Catalogo", WorkerApiConfiguration.DisplayBaseUrl));
         _pageBody.Children.Add(Body("Lunar non esegue monitoraggio CPU/GPU, non mantiene servizi in background e non richiede un account."));
         _pageBody.Children.Add(AsyncButton("Copia diagnostica", CopyDiagnosticsAsync, "#26313D"));
-        _pageBody.Children.Add(Heading("Manutenzione", 20));
-        _pageBody.Children.Add(Body("La disinstallazione rimuove il programma Lunar ma conserva preferiti, cronologia e dati personali nella cartella utente."));
-        _pageBody.Children.Add(AsyncButton("Disinstalla Lunar…", UninstallLunarAsync, "#9E3434"));
+        _pageBody.Children.Add(Heading("Disinstallazione", 18));
+        _pageBody.Children.Add(Body(OperatingSystem.IsWindows()
+            ? "Per rimuovere Lunar, usa Impostazioni di Windows → App installate. I dati personali restano nella cartella utente."
+            : "Per rimuovere Lunar, usa il gestore software della distribuzione. I dati personali restano nella cartella utente."));
     }
 
     private Control CreateAppCard(LunarApp app, string? extra = null)
     {
-        var content = new StackPanel { Spacing = 9 };
-        var identity = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var content = new StackPanel { Spacing = 10 };
+        var identity = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 13 };
         var iconFallback = new TextBlock
         {
             Text = string.IsNullOrWhiteSpace(app.Name) ? "L" : app.Name[..1].ToUpperInvariant(),
-            FontSize = 17, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#52606B"),
-            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
+            FontSize = 18,
+            FontWeight = FontWeight.Bold,
+            Foreground = Brush.Parse("#52606B"),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
         };
         var iconContainer = new Border
         {
-            Width = 42, Height = 42, CornerRadius = new CornerRadius(9),
-            Background = Brush.Parse("#E8EDF2"),
+            Width = 48,
+            Height = 48,
+            CornerRadius = new CornerRadius(10),
+            Background = Brush.Parse("#EDF1F4"),
             ClipToBounds = true,
             Child = iconFallback
         };
         identity.Children.Add(iconContainer);
         _ = LoadRemoteImageIntoAsync(iconContainer, app.Graphics.Icon);
-        var titleStack = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        var titleStack = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         titleStack.Children.Add(Heading(app.Name, 15));
-        titleStack.Children.Add(Label(string.Join(" · ", new[] { app.Category, app.Developer, string.IsNullOrWhiteSpace(app.Version) ? "" : "v" + app.Version }.Where(x => !string.IsNullOrWhiteSpace(x))), 10, "#77818B"));
+        titleStack.Children.Add(Label(string.Join(" · ", new[]
+        {
+            app.Category,
+            app.Developer,
+            string.IsNullOrWhiteSpace(app.Version) ? "" : "v" + app.Version
+        }.Where(value => !string.IsNullOrWhiteSpace(value))), 10, "#77818B"));
         identity.Children.Add(titleStack);
         content.Children.Add(identity);
-        if (!string.IsNullOrWhiteSpace(extra)) content.Children.Add(Label(extra, 10, "#167B49"));
-        content.Children.Add(Body(app.ShortDescription is { Length: > 0 } ? app.ShortDescription : app.Subtitle is { Length: > 0 } ? app.Subtitle : app.Description));
+        if (!string.IsNullOrWhiteSpace(extra))
+            content.Children.Add(Label(extra, 10, "#167B49"));
+        var description = !string.IsNullOrWhiteSpace(app.ShortDescription)
+            ? app.ShortDescription
+            : !string.IsNullOrWhiteSpace(app.Subtitle) ? app.Subtitle : app.Description;
+        if (!string.IsNullOrWhiteSpace(description))
+            content.Children.Add(Body(description));
         var platform = EffectivePlatform(app);
         var package = GetPackage(app, platform);
         var valid = package is not null && ValidPackage(package, platform == "windows" ? "windows" : "rpm");
-        var installLabel = package is null
-            ? "NON DISPONIBILE"
+        content.Children.Add(Label(
+            valid ? "Disponibile per " + (platform == "windows" ? "Windows" : "Fedora / Nobara") + " · pacchetto verificabile"
+                : "Pacchetto non disponibile per questo sistema",
+            10,
+            valid ? "#21734B" : "#8A6870"));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var installLabel = package is null ? "NON DISPONIBILE"
             : !valid ? "PACCHETTO DA VERIFICARE"
             : "INSTALLA PER " + (platform == "windows" ? "WINDOWS" : "FEDORA / NOBARA");
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
-        actions.Children.Add(AsyncButton(installLabel, () => InstallAppAsync(app), valid ? "#167B49" : "#89929B", valid));
-        actions.Children.Add(ActionButton("Dettagli", () => OpenDetails(app), "#E9EDF0", true, "#303943"));
+        actions.Children.Add(AsyncButton(installLabel, () => InstallAppAsync(app),
+            valid ? "#167B49" : "#89929B", valid));
+        actions.Children.Add(ActionButton("Dettagli", () => OpenDetails(app), "#EEF1F4", true, "#303943"));
         actions.Children.Add(ActionButton(_state.Favorites.Contains(app.Id) ? "♥" : "♡", () =>
         {
-            if (_state.Favorites.Contains(app.Id)) _state.Favorites.Remove(app.Id); else _state.Favorites.Add(app.Id);
-            SaveLocalState(); SetPage(_currentPage);
-        }, "#E9EDF0", true, "#303943"));
+            if (_state.Favorites.Contains(app.Id)) _state.Favorites.Remove(app.Id);
+            else _state.Favorites.Add(app.Id);
+            SaveLocalState();
+            SetPage(_currentPage);
+        }, "#EEF1F4", true, "#303943"));
         content.Children.Add(actions);
         var other = new Button
         {
             Content = "Non è il tuo sistema?",
             Background = Brushes.Transparent,
             Foreground = Brush.Parse("#BD3440"),
-            Padding = new Thickness(0, 5),
+            Padding = new Thickness(0, 4),
             HorizontalAlignment = HorizontalAlignment.Left,
             FontSize = 11,
             BorderThickness = new Thickness(0)
@@ -417,10 +510,10 @@ public sealed class MainWindow : Window
         return new Border
         {
             Background = Brushes.White,
-            BorderBrush = Brush.Parse("#E4E7EB"),
+            BorderBrush = Brush.Parse("#E5E9ED"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(17),
+            Padding = new Thickness(16),
             Child = content
         };
     }
@@ -1154,7 +1247,8 @@ public sealed class MainWindow : Window
         finally
         {
             _catalogLoading = false;
-            if (_currentPage == "Home" || _currentPage == "Store") SetPage(_currentPage);
+            if (_currentPage is "Store" or "Libreria" or "Aggiornamenti")
+                SetPage(_currentPage);
         }
 
         if (retryRequested)

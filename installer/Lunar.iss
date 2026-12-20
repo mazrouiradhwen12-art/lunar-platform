@@ -20,6 +20,10 @@ AppUpdatesURL=https://github.com/mazrouiradhwen12-art/lunar-platform/releases
 DefaultDirName={localappdata}\Programs\Lunar
 DefaultGroupName=Lunar
 UninstallDisplayIcon={app}\{#AppExeName}
+UninstallDisplayName={#AppName}
+UsePreviousAppDir=yes
+UsePreviousGroup=yes
+UsePreviousTasks=no
 OutputDir=..\release
 OutputBaseFilename=Lunar-Setup
 Compression=lzma2
@@ -31,6 +35,7 @@ MinVersion=10.0.17763
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 CloseApplications=yes
+CloseApplicationsFilter=*Lunar*.exe
 RestartApplications=no
 Uninstallable=yes
 SetupLogging=yes
@@ -53,10 +58,5 @@ Source: "..\artifacts\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 Name: "{userprograms}\Lunar"; Filename: "{app}\{#AppExeName}"
 Name: "{userdesktop}\Lunar"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
  
-[Registry]
-Root: HKCU; Subkey: "Software\Classes\lunar"; ValueType: string; ValueName: ""; ValueData: "URL:Lunar Protocol"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\lunar"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\lunar\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""
-
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Avvia Lunar"; Flags: postinstall nowait skipifsilent
