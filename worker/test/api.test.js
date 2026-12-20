@@ -387,6 +387,8 @@ function mockPackageGitHub(expectedRepository, digestOverride = "", deleteStatus
     const url = String(input);
     calls.push({ url, method: init.method || "GET", body: init.body });
     assert.ok(url.includes(expectedRepository), "All GitHub API calls must target the environment-specific app repository.");
+    if (url === "https://api.github.com/repos/" + expectedRepository) return Response.json({ default_branch: "main" });
+    if (url.endsWith("/branches/main")) return Response.json({ name: "main" });
     if (url.endsWith("/releases/tags/app-demo-app-v1.2.3")) return new Response("{}", { status: 404 });
     if (url.endsWith("/releases") && init.method === "POST") {
       return Response.json({
@@ -523,7 +525,18 @@ test("package upload rejects a Content-Length mismatch and never creates a GitHu
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
   let calls = 0;
-  globalThis.fetch = async () => { calls++; throw new Error("GitHub must not be contacted."); };
+  globalThis.fetch = async (input, init = {}) => {
+    calls++;
+    const url = String(input);
+    if (url.endsWith("/releases/tags/app-demo-app-v1.2.3")) return new Response("{}", { status: 404 });
+    if (url === "https://api.github.com/repos/" + env.APPS_REPOSITORY) return Response.json({ default_branch: "main" });
+    if (url.endsWith("/branches/main")) return Response.json({ name: "main" });
+    if (url.startsWith("https://uploads.github.com/")) {
+      await new Response(init.body).arrayBuffer().catch(() => {});
+      throw new Error("Expected declared-size mismatch.");
+    }
+    throw new Error("Unexpected GitHub request: " + url);
+  };
   try {
     const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
     const response = await worker.fetch(rawPackageRequest(cookie, bytes, { "Content-Length": "9" }), env);
