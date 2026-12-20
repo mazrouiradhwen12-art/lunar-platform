@@ -10,13 +10,16 @@
   function detectPlatform() {
     const ua = navigator.userAgent || "";
     if (/Windows/i.test(ua)) return "windows";
+    if (/Android|iPhone|iPad|iPod|Macintosh|Mac OS X/i.test(ua)) return "unsupported";
     if (/Linux|X11/i.test(ua)) return "linux";
-    return "windows";
+    return "unsupported";
   }
   function detectedPlatformLabel() {
-    return detectPlatform() === "windows"
-      ? "Windows"
-      : "Linux (la distribuzione non è rilevabile dal browser)";
+    switch (detectPlatform()) {
+      case "windows": return "Windows";
+      case "linux": return "Linux (RPM disponibile solo per Fedora / Nobara)";
+      default: return "Sistema non riconosciuto o non supportato automaticamente";
+    }
   }
   function toast(message) {
     const el = $("#toast");
