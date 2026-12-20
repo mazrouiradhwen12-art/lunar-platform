@@ -9,19 +9,19 @@ Lunar è un Software Center desktop nativo. Il client Avalonia consulta il catal
 - Base della PR: `rebuild/lunar-platform-v2`.
 - `main` non è stato modificato.
 - Nessun deploy Cloudflare o merge della PR #2 è stato eseguito.
-- La release stabile v2.0.0 non è ancora stata creata: l'ultima release pubblica resta v1.2.0.
+- La release pubblica precedente è v2.0.1; la sorgente 2.0.2 include le correzioni di avvio e compatibilità e viene pubblicata solo dopo il superamento della CI.
 
 La branch `rebuild/lunar-platform-v2` resta la base di integrazione del progetto desktop v2. Le correzioni dell'audit sono raccolte nella PR #2.
 
 ## Aggiornamento — 20 dicembre 2026
 
-La revisione desktop introduce una sola app nativa: `desktop/Lunar.Desktop.csproj` produce `Lunar.exe` su Windows e `Lunar` su Linux. Il vecchio launcher Windows che apriva soltanto il sito è stato ritirato insieme alla sua pipeline di pubblicazione separata; il rilascio passa da `.github/workflows/build-desktop.yml`.
+La revisione desktop introduce una sola app nativa C#/.NET 10 con Avalonia 11.3.9: `desktop/Lunar.Desktop.csproj` produce `Lunar.exe` su Windows e `Lunar` su Linux. Le build sono self-contained e non richiedono un runtime .NET separato. Il vecchio launcher Windows che apriva soltanto il sito è stato ritirato insieme alla sua pipeline di pubblicazione separata; il rilascio passa da `.github/workflows/build-desktop.yml`.
 
-L'app apre direttamente lo Store, con navigazione essenziale **Store, Libreria e Aggiornamenti**; ricerca e categoria sono filtri interni allo Store, i preferiti sono nella Libreria e le impostazioni restano locali. Il catalogo è letto da `GET /api/catalog` e viene sincronizzato all'avvio, manualmente oppure ogni 30 minuti mentre l'app è aperta. Le app pubblicate dal pannello del sito entrano nel catalogo condiviso senza ricompilare il client; i pacchetti sono serviti dal Worker e verificati dal client con SHA-256.
+L'app apre direttamente lo Store, con navigazione essenziale **Store, Libreria e Aggiornamenti**; ricerca e categoria sono filtri interni allo Store, i preferiti sono nella Libreria e le impostazioni restano locali. Il catalogo è letto da `GET /api/catalog` e viene sincronizzato all'avvio, manualmente oppure ogni 5 minuti mentre l'app è aperta. Le app pubblicate dal pannello del sito entrano nel catalogo condiviso senza ricompilare il client; i pacchetti sono serviti dal Worker e verificati dal client con SHA-256.
 
 Il setup Windows `Lunar-Setup.exe` installa l'app desktop reale, riutilizza la cartella della versione precedente, chiude il processo Lunar durante l'aggiornamento e conserva preferiti/impostazioni fuori dalla cartella dei binari. La disinstallazione resta integrata in Windows o nel gestore RPM: non c'è un comando di rimozione personalizzato nell'interfaccia.
 
-La run CI [50618003031](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50618003031) sul commit `bf409f2587ddea904ab89e87e40ba91e40c75781` è riuscita: validazione, build Windows, build RPM e installazione/smoke test RPM in Fedora 44. Sono stati generati `Lunar-Setup.exe` (34.9 MB) e `lunar-2.0.0-1.fc44.x86_64.rpm` (33.8 MB); i checksum SHA-256 degli artefatti sono stati verificati. La nuova run aggiunge anche il test automatico di primo install, aggiornamento in-place, conservazione dei dati utente e disinstallazione silenziosa su Windows.
+La pipeline ora verifica anche l'avvio grafico reale: il client Linux viene installato in Fedora 44 e avviato sotto Xvfb; il test fallisce se il processo termina durante l'inizializzazione. Su Windows viene avviato il client installato e deve restare attivo almeno 10 secondi, oltre ai test di primo install, aggiornamento in-place, conservazione dei dati utente e disinstallazione. La release 2.0.2 comprende anche il controllo architettura CPU senza combinare erroneamente i vincoli del pacchetto con quelli della piattaforma.
 
 **Distribuzione:** il sito legge gli asset dell'ultima release stabile GitHub. Finché non esiste la release `v2.0.0` con entrambi gli asset, il pulsante RPM sul sito resta correttamente non disponibile. La creazione del tag avvia il job di pubblicazione; non è necessario cambiare a mano il link statico nel sito.
 

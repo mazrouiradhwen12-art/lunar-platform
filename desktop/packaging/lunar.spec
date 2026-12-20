@@ -1,10 +1,10 @@
 Name:           lunar
-Version:        2.0.0
+Version:        2.0.2
 Release:        1%{?dist}
 Summary:        Lunar Software Center
 License:        LicenseRef-Proprietary
 URL:            https://github.com/mazrouiradhwen12-art/lunar-platform
-Source0:        lunar-2.0.0.tar.gz
+Source0:        lunar-2.0.2.tar.gz
 BuildArch:      x86_64
 
 Requires:       glibc >= 2.28
@@ -80,5 +80,5 @@ if command -v update-desktop-database >/dev/null 2>&1; then
 fi
 
 %changelog
-* Fri Dec 18 2026 Lunar Project <noreply@example.invalid> - 2.0.0-1
+* Fri Dec 18 2026 Lunar Project <noreply@example.invalid> - 2.0.2-1
 - Initial RPM package for Lunar Desktop.
