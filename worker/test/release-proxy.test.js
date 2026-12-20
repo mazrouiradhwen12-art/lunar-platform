@@ -99,6 +99,53 @@ test("release proxy never falls back to the legacy write token", async () => {
   } finally { restoreFetch(); }
 });
 
+test("release proxy resolves new package fileId references from lunar_files", async () => {
+  const sha = "c".repeat(64);
+  const manifest = {
+    packages: { rpm: { fileId: "file-uuid" } },
+    compatibility: { windows: { available: false }, fedora: { available: true }, nobara: { available: false } }
+  };
+  const db = {
+    prepare(sql) {
+      return {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          if (sql.includes("SELECT manifest_json FROM lunar_apps_v2")) return { manifest_json: JSON.stringify(manifest) };
+          if (sql.includes("FROM lunar_files WHERE id=?")) return {
+            github_repository: "mazrouiradhwen12-art/lunar-apps",
+            release_tag: "app-demo-v1.0.0", github_asset_id: 44, file_name: "demo.rpm",
+            size_bytes: 10, sha256: sha, app_id: "demo", platform: "rpm",
+            file_kind: "package", status: "active"
+          };
+          return null;
+        },
+        async run() { return { success: true }; }
+      };
+    }
+  };
+  const testEnv = { ...env, DB: db };
+  const restoreFetch = withFetch(async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/releases/tags/app-demo-v1.0.0")) return Response.json({
+      tag_name: "app-demo-v1.0.0",
+      assets: [{ id: 44, name: "demo.rpm", size: 10, digest: "sha256:" + sha }]
+    });
+    if (url.pathname.endsWith("/releases/assets/44")) return new Response("0123456789", {
+      status: 200, headers: { "Content-Type": "application/octet-stream", "Content-Length": "10" }
+    });
+    throw new Error("Unexpected request: " + url.href);
+  });
+  try {
+    const response = await releaseDownload(
+      new Request("https://lunar.example/download/apps/demo/rpm?sha256=" + sha),
+      testEnv
+    );
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "0123456789");
+  } finally { restoreFetch(); }
+});
+
 test("release proxy rejects redirect targets outside the fixed host allowlist", async () => {
   const calls = [];
   const restoreFetch = withFetch(async (input) => {
