@@ -51,6 +51,7 @@ class FakeD1 {
         if (sql.includes("SELECT COUNT(*) AS count FROM lunar_apps_v2")) return { count: 0 };
         if (sql.includes("SELECT window_start, attempts FROM lunar_admin_login_attempts")) return null;
         if (sql.includes("SELECT * FROM lunar_files WHERE id = ?")) return db.fileRows.get(this.values[0]) || null;
+        if (sql.includes("FROM lunar_files WHERE id=?")) return db.fileRows.get(this.values[0]) || null;
         if (sql.includes("SELECT status, manifest_json FROM lunar_apps_v2 WHERE id = ?")) return db.appRows.get(this.values[0]) || null;
         if (sql.includes("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ?")) return db.appRows.get(this.values[0]) || null;
         if (sql.includes("SELECT id FROM lunar_apps_v2 WHERE id = ?")) {
@@ -73,6 +74,21 @@ class FakeD1 {
       async run() {
         if (db.fail) throw new Error("D1 unavailable");
         db.executed.push({ sql, values: this.values });
+        if (sql.startsWith("INSERT INTO lunar_files")) {
+          const [id, github_repository, release_tag, github_asset_id, file_name, content_type, platform, size_bytes, sha256, app_id] = this.values;
+          db.fileRows.set(id, {
+            id, github_repository, release_tag, github_asset_id, file_name, content_type,
+            file_kind: "package", platform, size_bytes, sha256, app_id, status: "active"
+          });
+        } else if (sql.startsWith("UPDATE lunar_apps_v2 SET manifest_json")) {
+          const [manifest_json, id] = this.values;
+          const previous = db.appRows.get(id) || { id, status: "draft" };
+          db.appRows.set(id, { ...previous, id, manifest_json });
+        } else if (sql.startsWith("UPDATE lunar_files SET status='orphaned'")) {
+          const [id] = this.values;
+          const previous = db.fileRows.get(id);
+          if (previous) db.fileRows.set(id, { ...previous, status: "orphaned" });
+        }
         return { success: true };
       }
     };
@@ -412,13 +428,38 @@ test("package uploads use the environment-specific apps repository, create a pre
       assert.equal(response.status, 200);
       const data = await response.json();
       assert.equal(data.asset.releaseTag, "app-demo-app-v1.2.3");
+      assert.match(data.asset.fileId, /^[0-9a-f-]{36}$/i);
       assert.equal(data.asset.sha256, expectedSha);
+      const storedApp = JSON.parse(env.DB.appRows.get("demo-app").manifest_json);
+      assert.deepEqual(storedApp.packages.rpm, { fileId: data.asset.fileId, architectures: [] });
+      const storedFile = env.DB.fileRows.get(data.asset.fileId);
+      assert.equal(storedFile.github_asset_id, 777);
+      assert.equal(storedFile.sha256, expectedSha);
+      assert.equal(storedFile.status, "active");
       assert.equal(data.asset.url, "https://lunar.example/download/apps/demo-app/rpm?sha256=" + expectedSha);
       assert.ok(mock.calls.some(call => call.url.endsWith("/releases") && call.method === "POST"), "A per-app prerelease must be created.");
       assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_files")), "The package must be registered in D1.");
       assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("UPDATE lunar_apps_v2 SET manifest_json")), "The app manifest must be linked to the uploaded package.");
     } finally { mock.restore(); }
   }
+});
+
+test("draft apps can be saved without package URLs or checksums", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: { Origin: "https://lunar.example", Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: "draft-without-package", name: "Draft Without Package", version: "1.0.0",
+      category: "Utility", shortDescription: "Draft upload test.", description: "Save this draft before upload.",
+      status: "draft", compatibility: { windows: { available: false }, fedora: { available: false }, nobara: { available: false } },
+      packages: { windows: {}, rpm: {} }
+    })
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).manifest.status, "draft");
+  assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")));
 });
 
 test("package upload requires the environment write token and an approved app repository", async () => {
@@ -477,10 +518,26 @@ test("package upload removes a GitHub asset when its digest differs from the bro
   } finally { mock.restore(); }
 });
 
+test("package upload rejects a Content-Length mismatch and never creates a GitHub release", async () => {
+  const env = appUploadEnv();
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("GitHub must not be contacted."); };
+  try {
+    const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+    const response = await worker.fetch(rawPackageRequest(cookie, bytes, { "Content-Length": "9" }), env);
+    assert.equal(response.status, 422);
+    assert.match((await response.json()).error, /Content-Length/i);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("Worker upload routes do not parse multipart bodies or buffer complete files", async () => {
   const source = await (await import("node:fs/promises")).readFile(new URL("../src/index.js", import.meta.url), "utf8");
   assert.doesNotMatch(source, /request\.formData\s*\(/);
   assert.doesNotMatch(source, /file\.arrayBuffer\s*\(/);
+  assert.doesNotMatch(source, /request\.arrayBuffer\s*\(/);
   assert.match(source, /request\.body\.getReader\(\)/);
   assert.match(source, /new ReadableStream/);
 });
