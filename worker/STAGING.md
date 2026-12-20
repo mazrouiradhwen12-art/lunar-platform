@@ -63,9 +63,8 @@ npx wrangler --config wrangler.staging.jsonc secret put GITHUB_TOKEN
 Requisiti:
 - `ADMIN_TOKEN`: valore amministrativo nuovo, non quello di produzione e lungo almeno 32 caratteri;
 - `SESSION_SECRET`: segreto casuale nuovo, distinto da `ADMIN_TOKEN`, lungo almeno 32 caratteri;
-- `GITHUB_TOKEN`: token GitHub con Contents read/write sul solo repository `lunar-apps-staging`.
-
-Se il repository pacchetti staging è privato, configura anche:
+- `GITHUB_TOKEN`: token GitHub con Contents read/write sul solo repository `lunar-apps-staging`. È necessario per creare release, caricare asset e gestire le eliminazioni.
+- `GITHUB_READ_TOKEN`: token GitHub con Contents read-only sul solo repository `lunar-apps-staging`. È necessario per il proxy download perché il repository è privato. Il pannello admin usa `GITHUB_READ_TOKEN` oppure, se manca, il token write già presente; il proxy download usa esclusivamente il token read.
 
 ```bash
 npx wrangler --config wrangler.staging.jsonc secret put GITHUB_READ_TOKEN
