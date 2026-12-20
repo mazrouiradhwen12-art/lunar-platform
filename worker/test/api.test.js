@@ -62,7 +62,7 @@ class FakeD1 {
       },
       async all() {
         if (db.fail) throw new Error("D1 unavailable");
-        if (sql.includes("FROM lunar_files")) return { results: [...db.fileRows.values()] };
+        if (sql.includes("FROM lunar_files")) return { results: [...db.fileRows.values()].filter(r => !sql.includes("id<>?") || r.id !== this.values[this.values.length - 1]) };
         if (sql.includes("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published'")) {
           const publishedFromRows = [...db.appRows.values()]
             .filter(row => row.status === "published")
@@ -592,6 +592,7 @@ test("package upload rejects a Content-Length mismatch before registering an ass
     if (url.endsWith("/releases/tags/app-demo-app-v1.2.3")) return new Response("{}", { status: 404 });
     if (url === "https://api.github.com/repos/" + env.APPS_REPOSITORY) return Response.json({ default_branch: "main" });
     if (url.endsWith("/branches/main")) return Response.json({ name: "main" });
+    if (url.endsWith("/releases") && init.method === "POST") return Response.json({ id: 1, upload_url: "https://uploads.github.com/repos/x/y/releases/1/assets{?name,label}" }, { status: 201 });
     if (url.startsWith("https://uploads.github.com/")) {
       await new Response(init.body).arrayBuffer().catch(() => {});
       throw new Error("Expected declared-size mismatch.");

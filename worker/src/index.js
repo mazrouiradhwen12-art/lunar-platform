@@ -620,7 +620,7 @@ async function uploadPackage(request, env) {
     ? magic[0] === 0x4d && magic[1] === 0x5a
     : validRpm;
   if (!validMagic) {
-    await replay.body.cancel();
+    await replay.body.cancel().catch(() => {});
     return json({ error: isExe ? "Firma EXE MZ non valida." : "Struttura RPM non valida: lead RPM 3.0 o header firma assente." }, 400);
   }
 
@@ -628,7 +628,7 @@ async function uploadPackage(request, env) {
   const safeVersion = String(manifest.version || "").replace(/[^A-Za-z0-9._-]/g, "-");
   const tag = "app-" + appId + "-v" + safeVersion;
   if (!isSemver(manifest.version) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)) {
-    await replay.body.cancel();
+    await replay.body.cancel().catch(() => {});
     return json({ error: "Versione app non valida: impossibile creare la release dedicata." }, 400);
   }
   const apiBase = "https://api.github.com/repos/" + repository;
@@ -643,13 +643,13 @@ async function uploadPackage(request, env) {
   try {
     releaseResponse = await fetch(releaseUrl, { headers: githubHeaders });
   } catch {
-    await replay.body.cancel();
+    await replay.body.cancel().catch(() => {});
     return json({ error: "Connessione all'API GitHub non riuscita durante la lettura della release." }, 502);
   }
   if (releaseResponse.status === 404) {
     const branch = await ensureGitHubDefaultBranch(apiBase, repository, githubHeaders);
     if (!branch.branch) {
-      await replay.body.cancel();
+      await replay.body.cancel().catch(() => {});
       return json({ error: branch.error || "Repository GitHub non pronto per creare una release." }, 502);
     }
     try {
@@ -666,7 +666,7 @@ async function uploadPackage(request, env) {
         })
       });
     } catch {
-      await replay.body.cancel();
+      await replay.body.cancel().catch(() => {});
       return json({ error: "Connessione GitHub interrotta durante la creazione della release." }, 502);
     }
     // A concurrent upload may have created this release after our first GET.
@@ -675,7 +675,7 @@ async function uploadPackage(request, env) {
     }
   }
   if (!releaseResponse.ok) {
-    await replay.body.cancel();
+    await replay.body.cancel().catch(() => {});
     return json({ error: "Impossibile creare o leggere la release dedicata nell'archivio app.", status: releaseResponse.status }, 502);
   }
   const release = await releaseResponse.json();
@@ -684,7 +684,7 @@ async function uploadPackage(request, env) {
     uploadUrl = new URL(String(release.upload_url || "").replace(/\{\?name,label\}$/, ""));
     if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "uploads.github.com") throw new Error("host non autorizzato");
   } catch {
-    await replay.body.cancel();
+    await replay.body.cancel().catch(() => {});
     return json({ error: "URL upload GitHub non valido." }, 502);
   }
   uploadUrl.searchParams.set("name", fileName);
@@ -1033,7 +1033,7 @@ async function handleApi(request, env) {
       : extension === "webp" ? String.fromCharCode(...signature.slice(0, 4)) === "RIFF" && String.fromCharCode(...signature.slice(8, 12)) === "WEBP"
       : false;
     if (!validImage) {
-      await replay.body.cancel();
+      await replay.body.cancel().catch(() => {});
       return json({ error: "Il contenuto non corrisponde al formato immagine dichiarato." }, 400);
     }
     const uploadStream = limitAndDigestUpload(replay.body, 10 * 1024 * 1024, declared.size);
@@ -1046,13 +1046,13 @@ async function handleApi(request, env) {
     try {
       releaseResponse = await fetch(apiBase + "/releases/tags/" + encodeURIComponent(tag), { headers });
     } catch {
-      await replay.body.cancel();
+      await replay.body.cancel().catch(() => {});
       return json({ error: "Connessione all'API GitHub non riuscita durante la lettura della release immagini." }, 502);
     }
     if (releaseResponse.status === 404 && tag === "lunar-media") {
       const branch = await ensureGitHubDefaultBranch(apiBase, repository, headers);
       if (!branch.branch) {
-        await replay.body.cancel();
+        await replay.body.cancel().catch(() => {});
         return json({ error: branch.error || "Repository GitHub non pronto per l'archivio immagini." }, 502);
       }
       try {
@@ -1065,7 +1065,7 @@ async function handleApi(request, env) {
           })
         });
       } catch {
-        await replay.body.cancel();
+        await replay.body.cancel().catch(() => {});
         return json({ error: "Connessione GitHub interrotta durante la creazione dell'archivio immagini." }, 502);
       }
       if (releaseResponse.status === 422) {
@@ -1073,7 +1073,7 @@ async function handleApi(request, env) {
       }
     }
     if (!releaseResponse.ok) {
-      await replay.body.cancel();
+      await replay.body.cancel().catch(() => {});
       return json({ error: "Impossibile creare o leggere l'archivio immagini GitHub.", status: releaseResponse.status }, 502);
     }
     const release = await releaseResponse.json();
@@ -1082,7 +1082,7 @@ async function handleApi(request, env) {
       uploadUrl = new URL(String(release.upload_url || "").replace(/\{\?name,label\}$/, ""));
       if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "uploads.github.com") throw new Error("host non autorizzato");
     } catch {
-      await replay.body.cancel();
+      await replay.body.cancel().catch(() => {});
       return json({ error: "URL upload GitHub non valido." }, 502);
     }
     uploadUrl.searchParams.set("name", storedName);
