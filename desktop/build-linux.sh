@@ -7,7 +7,11 @@ cd "$ROOT"
 command -v dotnet >/dev/null || { echo "ERRORE: installa .NET 10 SDK."; exit 1; }
 command -v rpmbuild >/dev/null || { echo "ERRORE: installa rpm-build."; exit 1; }
 
-VERSION="2.0.0"
+VERSION="$(dotnet msbuild desktop/Lunar.Desktop.csproj -getProperty:Version | tail -n 1 | tr -d '\r')"
+if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+  echo "ERRORE: versione progetto non SemVer: $VERSION"
+  exit 1
+fi
 RID="linux-x64"
 PUBLISH="$ROOT/artifacts/$RID"
 TOP="$HOME/rpmbuild"
