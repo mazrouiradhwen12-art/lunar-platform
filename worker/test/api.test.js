@@ -380,7 +380,7 @@ function rawPackageRequest(cookie, bytes, overrides = {}) {
   };
   return new Request("https://lunar.example/api/admin/github/upload", { method: "POST", headers, body: bytes });
 }
-function mockPackageGitHub(expectedRepository, digestOverride = "", deleteStatus = 204) {
+function mockPackageGitHub(expectedRepository, digestOverride = "", deleteStatus = 204, emptyRepository = false) {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
@@ -388,7 +388,13 @@ function mockPackageGitHub(expectedRepository, digestOverride = "", deleteStatus
     calls.push({ url, method: init.method || "GET", body: init.body });
     assert.ok(url.includes(expectedRepository), "All GitHub API calls must target the environment-specific app repository.");
     if (url === "https://api.github.com/repos/" + expectedRepository) return Response.json({ default_branch: "main" });
-    if (url.endsWith("/branches/main")) return Response.json({ name: "main" });
+    if (url.endsWith("/branches/main")) return emptyRepository
+      ? new Response("{}", { status: 404 })
+      : Response.json({ name: "main" });
+    if (url.endsWith("/git/blobs") && init.method === "POST") return Response.json({ sha: "blob-sha" });
+    if (url.endsWith("/git/trees") && init.method === "POST") return Response.json({ sha: "tree-sha" });
+    if (url.endsWith("/git/commits") && init.method === "POST") return Response.json({ sha: "commit-sha" });
+    if (url.endsWith("/git/refs") && init.method === "POST") return Response.json({ ref: "refs/heads/main" });
     if (url.endsWith("/releases/tags/app-demo-app-v1.2.3")) return new Response("{}", { status: 404 });
     if (url.endsWith("/releases") && init.method === "POST") {
       return Response.json({
@@ -475,6 +481,22 @@ test("draft apps can be saved without package URLs or checksums", async () => {
   assert.equal(response.status, 200);
   assert.equal((await response.json()).manifest.status, "draft");
   assert.ok(env.DB.executed.some(entry => entry.sql.startsWith("INSERT INTO lunar_apps_v2")));
+});
+
+test("package upload initializes an empty private GitHub repository before creating its prerelease", async () => {
+  const env = appUploadEnv("staging");
+  const cookie = await login(env);
+  const mock = mockPackageGitHub(env.APPS_REPOSITORY, "", 204, true);
+  try {
+    const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+    const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
+    assert.equal(response.status, 200);
+    assert.ok(mock.calls.some(call => call.url.endsWith("/git/blobs") && call.method === "POST"));
+    assert.ok(mock.calls.some(call => call.url.endsWith("/git/trees") && call.method === "POST"));
+    assert.ok(mock.calls.some(call => call.url.endsWith("/git/commits") && call.method === "POST"));
+    assert.ok(mock.calls.some(call => call.url.endsWith("/git/refs") && call.method === "POST"));
+    assert.ok(mock.calls.some(call => call.url.endsWith("/releases") && call.method === "POST"));
+  } finally { mock.restore(); }
 });
 
 test("package upload requires the environment write token and an approved app repository", async () => {
