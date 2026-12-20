@@ -42,7 +42,9 @@ internal static class Program
         catch (Exception ex)
         {
             LunarLog.Write("Errore fatale durante l'avvio di Lunar.", ex);
+            Console.Error.WriteLine(ex.ToString());
             ShowFatalStartupError(ex);
+            Environment.ExitCode = 1;
         }
     }
 
@@ -74,7 +76,7 @@ internal static class Program
     {
         var root = exception.GetBaseException();
         var message = "Lunar non è riuscito ad avviarsi.\n\n"
-            + root.GetType().Name + ": " + root.Message
+            + exception.ToString()
             + "\n\nLog diagnostico: " + LunarLog.LogPath;
 
         if (OperatingSystem.IsWindows())
