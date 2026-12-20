@@ -414,6 +414,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate release tag and project version
+        id: release_meta
         shell: bash
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -430,7 +431,7 @@ jobs:
           fi
           [[ "$release_tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "${release_tag#v}" == "$project_version" ]]
-          echo "LUNAR_RELEASE_TAG=$release_tag" >> "$GITHUB_ENV"
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
           echo "Publishing verified Lunar release $release_tag"
       - name: Download Windows setup artifact
         uses: actions/download-artifact@v4
@@ -456,8 +457,8 @@ jobs:
       - name: Publish release and attach verified packages
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.LUNAR_RELEASE_TAG }}
-          name: Lunar ${{ env.LUNAR_RELEASE_TAG }}
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: Lunar ${{ steps.release_meta.outputs.tag }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true
