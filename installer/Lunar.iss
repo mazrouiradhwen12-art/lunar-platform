@@ -1,6 +1,6 @@
 #define AppName "Lunar"
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #define AppVersion "2.0.1"
 #endif
 #define AppPublisher "Lunar"
 #define AppExeName "Lunar.exe"
@@ -23,7 +23,7 @@ UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}
 UsePreviousAppDir=yes
 UsePreviousGroup=yes
-UsePreviousTasks=no
+UsePreviousTasks=yes
 OutputDir=..\release
 OutputBaseFilename=Lunar-Setup
 Compression=lzma2
@@ -39,6 +39,7 @@ CloseApplicationsFilter=Lunar.exe
 RestartApplications=no
 Uninstallable=yes
 SetupLogging=yes
+SetupMutex=LunarSetupMutex
 
 [Languages]
 Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
@@ -60,3 +61,12 @@ Name: "{userdesktop}\Lunar"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
  
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Avvia Lunar"; Flags: postinstall nowait skipifsilent
+
+[Messages]
+italian.WelcomeLabel1=Benvenuto in Lunar
+italian.WelcomeLabel2=Il programma installerà Lunar {#AppVersion} sul tuo PC. Le impostazioni e i preferiti esistenti verranno conservati durante gli aggiornamenti.
+italian.SelectDirDesc=Scegli la cartella in cui installare Lunar.
+italian.SelectTasksDesc=Scegli se creare anche un collegamento sul desktop.
+italian.ReadyLabel1=Il programma è pronto per installare Lunar sul tuo PC.
+italian.FinishedHeadingLabel=Installazione completata
+italian.FinishedLabel=Lunar è stato installato correttamente. Premi Fine per chiudere il programma di installazione.
