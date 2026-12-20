@@ -375,6 +375,18 @@ jobs:
             throw "Installed Lunar version check failed: $($versionCheck.ExitCode)"
           }
 
+          # Verify the installed GUI remains alive after its first-render/startup window.
+          $guiProcess = Start-Process -FilePath $appExe -PassThru
+          Start-Sleep -Seconds 10
+          $guiProcess.Refresh()
+          if ($guiProcess.HasExited) {
+            $log = Join-Path $userData "lunar.log"
+            if (Test-Path $log) { Get-Content $log -Tail 80 }
+            throw "Installed Lunar GUI exited during startup. The setup test only passed its command-line check."
+          }
+          Stop-Process -Id $guiProcess.Id -Force
+          Wait-Process -Id $guiProcess.Id -ErrorAction SilentlyContinue
+
           $upgrade = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
           if ($upgrade.ExitCode -ne 0) { throw "Lunar in-place upgrade failed: $($upgrade.ExitCode)" }
           if (!(Test-Path $appExe)) { throw "Lunar.exe missing after in-place upgrade." }
@@ -546,10 +558,22 @@ jobs:
             grep -Fxq "/usr/share/applications/lunar.desktop" release/rpm-file-list.txt
             grep -Fxq "/opt/lunar/Lunar" release/rpm-file-list.txt
             echo "Installing the freshly built RPM and resolving all dependencies inside Fedora 44"
-            dnf -y install release/*.rpm
+            dnf -y install release/*.rpm xorg-x11-server-Xvfb xorg-x11-xauth
             installed_version="$(lunar --version)"
             test "$installed_version" = "Lunar $LUNAR_VERSION"
             echo "Installed Lunar version command passed: $installed_version"
+
+            echo "Starting Lunar GUI under a virtual X11 display"
+            set +e
+            timeout --signal=TERM --kill-after=3s 12s xvfb-run -a /opt/lunar/Lunar > /tmp/lunar-gui-smoke.log 2>&1
+            gui_status=$?
+            set -e
+            if test "$gui_status" -ne 124; then
+              cat /tmp/lunar-gui-smoke.log
+              echo "Lunar GUI did not remain open (exit code: $gui_status)"
+              exit 1
+            fi
+            echo "Lunar GUI stayed alive for the 12-second startup smoke test."
           '
           (cd release && sha256sum *.rpm > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Upload RPM
