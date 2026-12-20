@@ -383,18 +383,22 @@ function rawPackageRequest(cookie, bytes, overrides = {}) {
 function mockPackageGitHub(expectedRepository, digestOverride = "", deleteStatus = 204, emptyRepository = false) {
   const originalFetch = globalThis.fetch;
   const calls = [];
+  let emptyRepositoryInitialized = false;
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     calls.push({ url, method: init.method || "GET", body: init.body });
     assert.ok(url.includes(expectedRepository), "All GitHub API calls must target the environment-specific app repository.");
     if (url === "https://api.github.com/repos/" + expectedRepository) return Response.json({ default_branch: "main" });
-    if (url.endsWith("/branches/main")) return emptyRepository
+    if (url.endsWith("/branches/main")) return emptyRepository && !emptyRepositoryInitialized
       ? new Response("{}", { status: 404 })
       : Response.json({ name: "main" });
     if (url.endsWith("/git/blobs") && init.method === "POST") return Response.json({ sha: "blob-sha" });
     if (url.endsWith("/git/trees") && init.method === "POST") return Response.json({ sha: "tree-sha" });
     if (url.endsWith("/git/commits") && init.method === "POST") return Response.json({ sha: "commit-sha" });
-    if (url.endsWith("/git/refs") && init.method === "POST") return Response.json({ ref: "refs/heads/main" });
+    if (url.endsWith("/git/refs") && init.method === "POST") {
+      emptyRepositoryInitialized = true;
+      return Response.json({ ref: "refs/heads/main" });
+    }
     if (url.endsWith("/releases/tags/app-demo-app-v1.2.3")) return new Response("{}", { status: 404 });
     if (url.endsWith("/releases") && init.method === "POST") {
       return Response.json({
