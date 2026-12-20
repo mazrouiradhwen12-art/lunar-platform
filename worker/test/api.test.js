@@ -446,6 +446,19 @@ test("package uploads use the environment-specific apps repository, create a pre
   }
 });
 
+test("admin package upload UI preserves fileId and auto-populates server metadata", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const js = await readFile(new URL("../../website/app.js", import.meta.url), "utf8");
+  const html = await readFile(new URL("../../website/index.html", import.meta.url), "utf8");
+  assert.match(js, /\$\$\("\[data-package-upload\]"\)\.forEach/);
+  assert.match(js, /xhr\.withCredentials\s*=\s*true/);
+  assert.match(js, /setField\(form, prefix \+ "FileId", asset\.fileId/);
+  assert.match(js, /setField\(form, prefix \+ "Sha", asset\.sha256/);
+  assert.match(js, /fileId: get\(prefix \+ "FileId"\)/);
+  assert.match(html, /name="windowsFileId"/);
+  assert.match(html, /name="rpmFileId"/);
+});
+
 test("draft apps can be saved without package URLs or checksums", async () => {
   const env = createEnv();
   const cookie = await login(env);
