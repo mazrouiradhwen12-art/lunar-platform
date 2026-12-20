@@ -6,7 +6,7 @@ on:
       - fix/lunar-audit
   pull_request:
     branches:
-      - fix/lunar-audit
+      - rebuild/lunar-platform-v2
 
 permissions:
   contents: read
