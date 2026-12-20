@@ -20,6 +20,20 @@ Check(!WorkerApiConfiguration.IsAllowedBaseUri(new Uri("https://lunar-staging.ex
 
 Console.WriteLine("Worker API configuration tests passed.");
 
+var x64Package = new PackageInfo { Architectures = ["x86_64"] };
+Check(PlatformCompatibilityRules.SupportsArchitecture(x64Package, ["x64"], System.Runtime.InteropServices.Architecture.X64),
+    "Matching x64 package and platform declarations must be accepted.");
+Check(!PlatformCompatibilityRules.SupportsArchitecture(x64Package, ["arm64"], System.Runtime.InteropServices.Architecture.Arm64),
+    "An ARM64 platform declaration must not override an x64-only package.");
+var armPackage = new PackageInfo { Architectures = ["aarch64"] };
+Check(!PlatformCompatibilityRules.SupportsArchitecture(armPackage, ["x64"], System.Runtime.InteropServices.Architecture.Arm64),
+    "An x64 platform declaration must not override an ARM64-only package.");
+Check(PlatformCompatibilityRules.SupportsArchitecture(new PackageInfo(), [], System.Runtime.InteropServices.Architecture.X64),
+    "Legacy packages without architecture metadata may default to x64.");
+Check(!PlatformCompatibilityRules.SupportsArchitecture(new PackageInfo(), [], System.Runtime.InteropServices.Architecture.Arm64),
+    "Legacy packages without architecture metadata must not be offered to ARM64.");
+
+
 var legacyProductionCatalog = """
 {
   "apps": [
