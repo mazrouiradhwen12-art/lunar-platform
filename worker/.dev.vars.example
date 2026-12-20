@@ -2,5 +2,7 @@
 # Use long random values. Never commit your real .dev.vars.
 ADMIN_TOKEN="replace-with-a-long-random-admin-token"
 SESSION_SECRET="replace-with-at-least-32-random-characters"
-# Optional. For private repositories only; store this in Worker secrets in production.
-# GITHUB_TOKEN="github-token-with-read-only-release-access"
+# Required for admin uploads/deletions: Contents read/write on this environment's app repository only.
+# GITHUB_TOKEN="github-token-with-contents-read-write"
+# Required for private-repository downloads: Contents read-only on this environment's app repository.
+# GITHUB_READ_TOKEN="github-token-with-contents-read-only"
