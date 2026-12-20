@@ -347,6 +347,47 @@ jobs:
           "$hash  Lunar-Setup.exe" | Set-Content -Encoding ascii release/Lunar-Setup.exe.sha256
           $expected = (Get-Content release/Lunar-Setup.exe.sha256 -Raw).Trim()
           if ($expected -ne "$hash  Lunar-Setup.exe") { throw "Windows setup checksum verification failed" }
+      - name: Smoke-test Windows setup install, upgrade and removal
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path "release/Lunar-Setup.exe").Path
+          $installDir = Join-Path $env:RUNNER_TEMP "LunarSmokeTest"
+          $userData = Join-Path $env:LOCALAPPDATA "Lunar"
+          $sentinel = Join-Path $userData "installer-upgrade-smoke-test.txt"
+          New-Item -ItemType Directory -Force -Path $userData | Out-Null
+          Set-Content -Path $sentinel -Value "keep-this-user-data"
+
+          $arguments = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir")
+          $firstInstall = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          if ($firstInstall.ExitCode -ne 0) { throw "First Lunar setup failed: $($firstInstall.ExitCode)" }
+
+          $appExe = Join-Path $installDir "Lunar.exe"
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Lunar.lnk"
+          $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B1A34D19-7A80-4D7B-8B68-5A1D4B89C1F2}_is1"
+          if (!(Test-Path $appExe)) { throw "Lunar.exe missing after setup." }
+          if (!(Test-Path $uninstaller)) { throw "Inno Setup uninstaller missing." }
+          if (!(Test-Path $startMenu)) { throw "Lunar Start Menu shortcut missing." }
+          if (!(Test-Path $uninstallKey)) { throw "Lunar uninstall registration missing." }
+
+          $versionExit = 0
+          & $appExe --version
+          $versionExit = $LASTEXITCODE
+          if ($versionExit -ne 0) { throw "Installed Lunar version check failed: $versionExit" }
+
+          $upgrade = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0) { throw "Lunar in-place upgrade failed: $($upgrade.ExitCode)" }
+          if (!(Test-Path $appExe)) { throw "Lunar.exe missing after in-place upgrade." }
+          if ((Get-Content $sentinel -Raw).Trim() -ne "keep-this-user-data") {
+            throw "Lunar upgrade modified user data outside the installation directory."
+          }
+
+          $remove = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Lunar silent uninstall failed: $($remove.ExitCode)" }
+          if (Test-Path $appExe) { throw "Lunar application files remain after uninstall." }
+          if (Test-Path $uninstallKey) { throw "Lunar uninstall registration remains after uninstall." }
+          if (!(Test-Path $sentinel)) { throw "Lunar uninstall removed user data." }
+          Remove-Item -Path $userData -Recurse -Force
       - name: Upload Windows setup
         uses: actions/upload-artifact@v4
         with:

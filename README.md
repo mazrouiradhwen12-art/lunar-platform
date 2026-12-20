@@ -8,9 +8,22 @@ Lunar è un Software Center desktop nativo. Il client Avalonia consulta il catal
 - Pull request: [#2 — fix/lunar-audit](https://github.com/mazrouiradhwen12-art/lunar-platform/pull/2).
 - Base della PR: `rebuild/lunar-platform-v2`.
 - `main` non è stato modificato.
-- Nessun deploy Cloudflare, tag stabile o pubblicazione di release è stato eseguito durante questo audit.
+- Nessun deploy Cloudflare o merge della PR #2 è stato eseguito.
+- La release stabile v2.0.0 non è ancora stata creata: l'ultima release pubblica resta v1.2.0.
 
 La branch `rebuild/lunar-platform-v2` resta la base di integrazione del progetto desktop v2. Le correzioni dell'audit sono raccolte nella PR #2.
+
+## Aggiornamento — 20 dicembre 2026
+
+La revisione desktop introduce una sola app nativa: `desktop/Lunar.Desktop.csproj` produce `Lunar.exe` su Windows e `Lunar` su Linux. Il vecchio launcher Windows che apriva soltanto il sito è stato ritirato insieme alla sua pipeline di pubblicazione separata; il rilascio passa da `.github/workflows/build-desktop.yml`.
+
+L'app apre direttamente lo Store, con navigazione essenziale **Store, Libreria e Aggiornamenti**; ricerca e categoria sono filtri interni allo Store, i preferiti sono nella Libreria e le impostazioni restano locali. Il catalogo è letto da `GET /api/catalog` e viene sincronizzato all'avvio, manualmente oppure ogni 30 minuti mentre l'app è aperta. Le app pubblicate dal pannello del sito entrano nel catalogo condiviso senza ricompilare il client; i pacchetti sono serviti dal Worker e verificati dal client con SHA-256.
+
+Il setup Windows `Lunar-Setup.exe` installa l'app desktop reale, riutilizza la cartella della versione precedente, chiude il processo Lunar durante l'aggiornamento e conserva preferiti/impostazioni fuori dalla cartella dei binari. La disinstallazione resta integrata in Windows o nel gestore RPM: non c'è un comando di rimozione personalizzato nell'interfaccia.
+
+La run CI [50618003031](https://github.com/mazrouiradhwen12-art/lunar-platform/actions/runs/50618003031) sul commit `bf409f2587ddea904ab89e87e40ba91e40c75781` è riuscita: validazione, build Windows, build RPM e installazione/smoke test RPM in Fedora 44. Sono stati generati `Lunar-Setup.exe` (34.9 MB) e `lunar-2.0.0-1.fc44.x86_64.rpm` (33.8 MB); i checksum SHA-256 degli artefatti sono stati verificati. La nuova run aggiunge anche il test automatico di primo install, aggiornamento in-place, conservazione dei dati utente e disinstallazione silenziosa su Windows.
+
+**Distribuzione:** il sito legge gli asset dell'ultima release stabile GitHub. Finché non esiste la release `v2.0.0` con entrambi gli asset, il pulsante RPM sul sito resta correttamente non disponibile. La creazione del tag avvia il job di pubblicazione; non è necessario cambiare a mano il link statico nel sito.
 
 ## Componenti
 
@@ -23,7 +36,9 @@ La branch `rebuild/lunar-platform-v2` resta la base di integrazione del progetto
 
 Le route pubbliche del sito sono Home, Presentazione, Download, Installazione e Supporto. Il catalogo software installabile è nell'app desktop. Il pannello amministrativo è raggiungibile da `/?admin`; il percorso non sostituisce l'autenticazione del Worker.
 
-La preparazione, la separazione delle risorse e i test live dell'ambiente Cloudflare isolato sono documentati in [`worker/STAGING.md`](worker/STAGING.md). Lo script `worker/prepare-staging-d1.sh` prepara soltanto il D1 staging e aggiorna la relativa configurazione locale: non esegue migrazioni né deploy.\n\n## Sviluppo locale
+La preparazione, la separazione delle risorse e i test live dell'ambiente Cloudflare isolato sono documentati in [`worker/STAGING.md`](worker/STAGING.md). Lo script `worker/prepare-staging-d1.sh` prepara soltanto il D1 staging e aggiorna la relativa configurazione locale: non esegue migrazioni né deploy.
+
+## Sviluppo locale
 
 Richiede .NET 10 SDK e Node.js 24.
 
