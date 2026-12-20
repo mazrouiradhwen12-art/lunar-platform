@@ -203,8 +203,8 @@ async function streamReleaseAsset(request, env, asset, digest, context, isImage 
   }
 
   const contentType = String(
-    upstream.headers.get("Content-Type") || asset.content_type || ""
-  ).split(";")[0].trim().toLowerCase();
+   (isImage ? asset.content_type : "") || upstream.headers.get("Content-Type") || asset.content_type || ""
+ ).split(";")[0].trim().toLowerCase();
 
   if (isImage && (
     !contentType.startsWith("image/")
