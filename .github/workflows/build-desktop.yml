@@ -370,10 +370,10 @@ jobs:
           if (!(Test-Path $startMenu)) { throw "Lunar Start Menu shortcut missing." }
           if (!(Test-Path $uninstallKey)) { throw "Lunar uninstall registration missing." }
 
-          $versionExit = 0
-          & $appExe --version
-          $versionExit = $LASTEXITCODE
-          if ($versionExit -ne 0) { throw "Installed Lunar version check failed: $versionExit" }
+          $versionCheck = Start-Process -FilePath $appExe -ArgumentList @("--version") -Wait -PassThru
+          if ($versionCheck.ExitCode -ne 0) {
+            throw "Installed Lunar version check failed: $($versionCheck.ExitCode)"
+          }
 
           $upgrade = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
           if ($upgrade.ExitCode -ne 0) { throw "Lunar in-place upgrade failed: $($upgrade.ExitCode)" }
