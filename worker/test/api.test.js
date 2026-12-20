@@ -367,6 +367,12 @@ function appUploadEnv(envName = "production") {
   env.GITHUB_TOKEN = "github-write-token-for-test";
   return env;
 }
+function validRpmTestBytes(size = 128) {
+  const bytes = new Uint8Array(size);
+  bytes.set([0xed, 0xab, 0xee, 0xdb, 3, 0], 0);
+  bytes.set([0x8e, 0xad, 0xe8, 0x01], 96);
+  return bytes;
+}
 function rawPackageRequest(cookie, bytes, overrides = {}) {
   const headers = {
     Origin: "https://lunar.example",
@@ -431,7 +437,7 @@ test("package uploads use the environment-specific apps repository, create a pre
     const cookie = await login(env);
     const mock = mockPackageGitHub(repository);
     try {
-      const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+      const bytes = validRpmTestBytes();
       const expectedSha = createHash("sha256").update(bytes).digest("hex");
       const request = rawPackageRequest(cookie, bytes);
       assert.equal(request.headers.get("X-Lunar-SHA256"), null);
@@ -492,7 +498,7 @@ test("package upload initializes an empty private GitHub repository before creat
   const cookie = await login(env);
   const mock = mockPackageGitHub(env.APPS_REPOSITORY, "", 204, true);
   try {
-    const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+    const bytes = validRpmTestBytes();
     const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
     assert.equal(response.status, 200);
     assert.ok(mock.calls.some(call => call.url.endsWith("/git/blobs") && call.method === "POST"));
@@ -507,7 +513,7 @@ test("package upload requires the environment write token and an approved app re
   const env = appUploadEnv();
   env.GITHUB_TOKEN = "";
   const cookie = await login(env);
-  const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+  const bytes = validRpmTestBytes();
   const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
   assert.equal(response.status, 503);
 });
@@ -526,12 +532,28 @@ test("package upload rejects a repository that belongs to a different or unknown
     let calls = 0;
     globalThis.fetch = async () => { calls++; throw new Error("GitHub must not be contacted."); };
     try {
-      const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
+      const bytes = validRpmTestBytes();
       const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
       assert.equal(response.status, 503);
       assert.equal(calls, 0);
     } finally { globalThis.fetch = originalFetch; }
   }
+});
+
+test("package upload rejects random data that only imitates the RPM lead magic", async () => {
+  const env = appUploadEnv();
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("GitHub must not be contacted."); };
+  try {
+    const bytes = new Uint8Array(128);
+    bytes.set([0xed, 0xab, 0xee, 0xdb], 0);
+    const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /Struttura RPM/i);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("package upload rejects invalid magic bytes before contacting GitHub", async () => {
@@ -552,7 +574,7 @@ test("package upload removes a GitHub asset when its digest differs from the bro
   const cookie = await login(env);
   const mock = mockPackageGitHub(env.APPS_REPOSITORY, "b".repeat(64));
   try {
-    const response = await worker.fetch(rawPackageRequest(cookie, new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4])), env);
+    const response = await worker.fetch(rawPackageRequest(cookie, validRpmTestBytes()), env);
     assert.equal(response.status, 422);
     assert.match((await response.json()).error, /eliminato da GitHub/i);
     assert.ok(mock.calls.some(call => call.url.endsWith("/releases/assets/777") && call.method === "DELETE"));
@@ -577,8 +599,8 @@ test("package upload rejects a Content-Length mismatch before registering an ass
     throw new Error("Unexpected GitHub request: " + url);
   };
   try {
-    const bytes = new Uint8Array([0xed, 0xab, 0xee, 0xdb, 1, 2, 3, 4]);
-    const response = await worker.fetch(rawPackageRequest(cookie, bytes, { "Content-Length": "9" }), env);
+    const bytes = validRpmTestBytes();
+    const response = await worker.fetch(rawPackageRequest(cookie, bytes, { "Content-Length": String(bytes.byteLength + 1) }), env);
     assert.equal(response.status, 422);
     assert.match((await response.json()).error, /Content-Length/i);
     assert.ok(calls >= 4, "The release lookup/bootstrap and streamed upload should have been attempted.");
