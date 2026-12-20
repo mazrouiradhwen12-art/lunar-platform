@@ -598,6 +598,8 @@ test("raw image upload validates raster magic bytes and registers the asset in D
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     calls.push({ url, method: init.method || "GET" });
+    if (url === "https://api.github.com/repos/" + env.APPS_REPOSITORY) return Response.json({ default_branch: "main" });
+    if (url.endsWith("/branches/main")) return Response.json({ name: "main" });
     if (url.endsWith("/releases/tags/lunar-media")) return new Response("{}", { status: 404 });
     if (url.endsWith("/releases") && init.method === "POST") return Response.json({
       tag_name: "lunar-media",
@@ -640,6 +642,8 @@ test("image size mismatch with failed GitHub deletion is persisted for reconcili
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
+    if (url === "https://api.github.com/repos/" + env.APPS_REPOSITORY) return Response.json({ default_branch: "main" });
+    if (url.endsWith("/branches/main")) return Response.json({ name: "main" });
     if (url.endsWith("/releases/tags/lunar-media")) return new Response("{}", { status: 404 });
     if (url.endsWith("/releases") && init.method === "POST") return Response.json({
       tag_name: "lunar-media",
