@@ -128,6 +128,10 @@ function normalizeManifest(input, id) {
   const status = ["draft", "published", "unavailable", "archived"].includes(m.status) ? m.status : "draft";
   const cleanPackage = value => {
     const p = value && typeof value === "object" ? value : {};
+    const fileId = safeText(p.fileId, 90);
+    // New uploads are represented only by a D1 file ID. Package metadata is
+    // resolved from lunar_files when a manifest is read.
+    if (fileId) return { fileId, architectures: normalizeArchitectures(p.architectures) };
     return {
       url: safeText(p.url, 1000),
       fileName: safeText(p.fileName, 180),
@@ -208,8 +212,10 @@ function isSafeManifest(m) {
   if (!architectureLists.every(hasUniqueAllowedArchitectures)) return false;
 
   for (const pkg of [m.packages.windows, m.packages.rpm]) {
-    const hasAnyPackageField = Boolean(pkg.url || pkg.fileName || pkg.sha256 || pkg.releaseUrl || pkg.releaseTag || pkg.size);
-    if (hasAnyPackageField && (!numericBytes(pkg.size) || !/^[a-f0-9]{64}$/.test(pkg.sha256 || ""))) return false;
+    if (pkg.fileId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(pkg.fileId)) return false;
+    const hasLegacyPackageField = Boolean(pkg.url || pkg.fileName || pkg.sha256 || pkg.releaseUrl || pkg.releaseTag || pkg.size);
+    if (!pkg.fileId && hasLegacyPackageField
+      && (!numericBytes(pkg.size) || !/^[a-f0-9]{64}$/.test(pkg.sha256 || ""))) return false;
     if (pkg.version && !isSemver(pkg.version)) return false;
   }
 
@@ -246,11 +252,11 @@ async function recordLoginFailure(env, rate) {
 async function requireAdmin(request, env) {
   return validSession(request, env.SESSION_SECRET);
 }
-function workerizeManifest(raw, origin) {
+function workerizeManifest(raw, origin, fileMap = new Map(), appsRepository = "") {
   const app = JSON.parse(JSON.stringify(raw || {}));
   app.packages = app.packages || {};
   app.compatibility = app.compatibility || {};
-  const tagAndName = (pkg) => {
+  const tagAndName = pkg => {
     let tag = String(pkg.releaseTag || ""), name = String(pkg.fileName || "");
     for (const candidate of [pkg.releaseUrl, pkg.url]) {
       try {
@@ -262,10 +268,53 @@ function workerizeManifest(raw, origin) {
         if (d >= 0 && parts[d + 1]) { tag ||= parts[d + 1]; name ||= parts.slice(d + 2).join("/"); }
       } catch {}
     }
-    return {tag,name};
+    return { tag, name };
   };
-  for (const [platform,ext] of [["windows","exe"],["rpm","rpm"]]) {
+  for (const [platform, ext] of [["windows", "exe"], ["rpm", "rpm"]]) {
     const pkg = app.packages[platform] || {};
+    const referencedFile = pkg.fileId ? fileMap.get(String(pkg.fileId)) : null;
+    if (pkg.fileId) {
+      const expectedPlatform = platform === "windows" ? "windows" : "rpm";
+      const fileValid = Boolean(referencedFile
+        && referencedFile.app_id === app.id
+        && referencedFile.platform === expectedPlatform
+        && referencedFile.file_kind === "package"
+        && referencedFile.status === "active"
+        && referencedFile.github_repository === appsRepository
+        && Number(referencedFile.github_asset_id) > 0
+        && Number.isSafeInteger(Number(referencedFile.size_bytes))
+        && Number(referencedFile.size_bytes) > 0
+        && /^[a-f0-9]{64}$/i.test(String(referencedFile.sha256 || ""))
+        && String(referencedFile.file_name || "").toLowerCase().endsWith("." + ext));
+      if (fileValid) {
+        const digest = String(referencedFile.sha256).toLowerCase();
+        Object.assign(pkg, {
+          fileName: referencedFile.file_name,
+          size: Number(referencedFile.size_bytes),
+          sha256: digest,
+          version: app.version,
+          releaseTag: referencedFile.release_tag,
+          assetId: Number(referencedFile.github_asset_id),
+          releaseUrl: "https://github.com/" + referencedFile.github_repository + "/releases/tag/" + encodeURIComponent(referencedFile.release_tag),
+          url: origin + "/download/apps/" + encodeURIComponent(app.id) + "/" + platform + "?sha256=" + digest
+        });
+      } else {
+        Object.assign(pkg, { fileName: "", size: 0, sha256: "", releaseTag: "", assetId: null, releaseUrl: "", url: "" });
+      }
+      app.packages[platform] = pkg;
+      if (platform === "windows") {
+        app.compatibility.windows = app.compatibility.windows || {};
+        app.compatibility.windows.available = app.compatibility.windows.available === true && fileValid;
+      } else {
+        for (const os of ["fedora", "nobara"]) {
+          app.compatibility[os] = app.compatibility[os] || {};
+          app.compatibility[os].available = app.compatibility[os].available === true && fileValid;
+        }
+      }
+      continue;
+    }
+
+    // Backward compatibility for manifests created before fileId references.
     const ref = tagAndName(pkg);
     const valid = /^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(ref.tag)
       && /^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(ref.name)
@@ -281,7 +330,7 @@ function workerizeManifest(raw, origin) {
       app.compatibility.windows = app.compatibility.windows || {};
       app.compatibility.windows.available = app.compatibility.windows.available === true && valid;
     } else {
-      for (const os of ["fedora","nobara"]) {
+      for (const os of ["fedora", "nobara"]) {
         app.compatibility[os] = app.compatibility[os] || {};
         app.compatibility[os].available = app.compatibility[os].available === true && valid;
       }
@@ -291,45 +340,33 @@ function workerizeManifest(raw, origin) {
     try {
       const u = new URL(value);
       if (u.protocol !== "https:" || u.username || u.password) return "";
-      const validFileName = name => /^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(name)
-        && !name.includes("..");
-      const isRaster = name => [".png", ".jpg", ".jpeg", ".webp", ".gif"]
-        .some(extension => name.toLowerCase().endsWith(extension));
-
-      // Keep same-origin proxy URLs returned by the image-upload API.
+      const validFileName = name => /^[A-Za-z0-9][A-Za-z0-9._+() -]{0,179}$/.test(name) && !name.includes("..");
+      const isRaster = name => [".png", ".jpg", ".jpeg", ".webp", ".gif"].some(extension => name.toLowerCase().endsWith(extension));
       if (u.origin === origin) {
         if (u.search || u.hash) return "";
         const parts = u.pathname.split("/").filter(Boolean);
         if (parts.length !== 3 || parts[0] !== "media") return "";
-        const tag = parts[1];
-        const name = decodeURIComponent(parts[2]);
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
-          || !validFileName(name) || !isRaster(name)) return "";
+        const tag = parts[1], name = decodeURIComponent(parts[2]);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag) || !validFileName(name) || !isRaster(name)) return "";
         return origin + "/media/" + encodeURIComponent(tag) + "/" + encodeURIComponent(name);
       }
-
-      // Convert Lunar GitHub release assets to the Worker media proxy.
       if (u.hostname === "github.com") {
         const parts = u.pathname.split("/").filter(Boolean);
         const download = parts.indexOf("download");
-        if (parts[0] !== "mazrouiradhwen12-art" || parts[1] !== "lunar-platform"
-          || download < 0 || !parts[download + 1] || !parts[download + 2]
-          || parts.length !== download + 3) return "";
-        const tag = parts[download + 1];
-        const name = decodeURIComponent(parts[download + 2]);
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag)
-          || !validFileName(name) || !isRaster(name)) return "";
+        const allowedRepos = ["mazrouiradhwen12-art/lunar-platform", appsRepository].filter(Boolean);
+        const ownerRepo = parts.slice(0, 2).join("/");
+        if (!allowedRepos.includes(ownerRepo) || download < 0 || !parts[download + 1] || !parts[download + 2] || parts.length !== download + 3) return "";
+        const tag = parts[download + 1], name = decodeURIComponent(parts[download + 2]);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag) || !validFileName(name) || !isRaster(name)) return "";
         return origin + "/media/" + encodeURIComponent(tag) + "/" + encodeURIComponent(name);
       }
-
-      // Admin-supplied external HTTPS image URLs are supported by the website CSP.
       const externalName = decodeURIComponent(u.pathname.split("/").pop() || "");
       if (!validFileName(externalName) || !isRaster(externalName)) return "";
       return u.href;
     } catch { return ""; }
   };
   app.graphics = app.graphics || {};
-  for (const key of ["icon","banner","cover"]) app.graphics[key] = media(app.graphics[key]);
+  for (const key of ["icon", "banner", "cover"]) app.graphics[key] = media(app.graphics[key]);
   app.graphics.screenshots = (app.graphics.screenshots || []).map(media).filter(Boolean);
   return app;
 }
@@ -341,14 +378,35 @@ function packageMatchesPlatform(pkg, extension) {
     && pkg.fileName.toLowerCase().endsWith("." + extension)
     && /^[a-f0-9]{64}$/.test(String(pkg.sha256 || "").toLowerCase()));
 }
-function platformAvailabilityError(manifest) {
-  if (manifest.compatibility.windows.available
-    && !packageMatchesPlatform(manifest.packages.windows, "exe")) {
-    return "Windows è indicato come disponibile ma manca un pacchetto EXE valido.";
+async function activePackageFiles(env) {
+  const repository = appRepositoryForUpload(env);
+  const result = await env.DB.prepare(
+    "SELECT id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status FROM lunar_files WHERE file_kind='package' AND status='active' AND github_repository=?"
+  ).bind(repository).all();
+  return new Map((result.results || []).map(row => [String(row.id), row]));
+}
+async function packageFileIsActive(env, appId, platform, fileId) {
+  if (!fileId) return false;
+  const repository = appRepositoryForUpload(env);
+  const row = await env.DB.prepare(
+    "SELECT id FROM lunar_files WHERE id=? AND app_id=? AND platform=? AND file_kind='package' AND status='active' AND github_repository=?"
+  ).bind(fileId, appId, platform, repository).first();
+  return Boolean(row);
+}
+async function platformAvailabilityError(manifest, env, appId) {
+  if (manifest.compatibility.windows.available) {
+    const pkg = manifest.packages.windows || {};
+    const valid = pkg.fileId
+      ? await packageFileIsActive(env, appId, "windows", pkg.fileId)
+      : packageMatchesPlatform(pkg, "exe");
+    if (!valid) return "Windows è indicato come disponibile ma manca un pacchetto EXE valido caricato nell'archivio Lunar.";
   }
-  if ((manifest.compatibility.fedora.available || manifest.compatibility.nobara.available)
-    && !packageMatchesPlatform(manifest.packages.rpm, "rpm")) {
-    return "Fedora/Nobara sono indicate come disponibili ma manca un pacchetto RPM valido.";
+  if (manifest.compatibility.fedora.available || manifest.compatibility.nobara.available) {
+    const pkg = manifest.packages.rpm || {};
+    const valid = pkg.fileId
+      ? await packageFileIsActive(env, appId, "rpm", pkg.fileId)
+      : packageMatchesPlatform(pkg, "rpm");
+    if (!valid) return "Fedora/Nobara sono indicate come disponibili ma manca un pacchetto RPM valido caricato nell'archivio Lunar.";
   }
   return "";
 }
@@ -598,16 +656,22 @@ async function uploadPackage(request, env) {
   try {
     await env.DB.prepare("INSERT INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status) VALUES (?, ?, ?, ?, ?, ?, 'package', ?, ?, ?, ?, 'active')")
       .bind(fileId, repository, tag, Number(asset.id), fileName, isExe ? "application/vnd.microsoft.portable-executable" : "application/x-rpm", platform, assetSize, actualSha, appId).run();
-    const pkg = platform === "windows" ? (manifest.packages ||= {}).windows ||= {} : (manifest.packages ||= {}).rpm ||= {};
-    Object.assign(pkg, {
-      fileName, size: assetSize, sha256: actualSha, version: manifest.version,
-      releaseTag: tag, assetId: Number(asset.id),
-      releaseUrl: String(release.html_url || ""),
-      url: new URL("/download/apps/" + encodeURIComponent(appId) + "/" + platform + "?sha256=" + actualSha, new URL(request.url).origin).toString()
-    });
+    const previousPackageFiles = await env.DB.prepare(
+      "SELECT id FROM lunar_files WHERE app_id=? AND platform=? AND file_kind='package' AND status='active' AND id<>?"
+    ).bind(appId, platform, fileId).all();
+    manifest.packages ||= {};
+    const previousPackage = manifest.packages[platform] || {};
+    manifest.packages[platform] = {
+      fileId,
+      architectures: normalizeArchitectures(previousPackage.architectures)
+    };
     manifest.updatedAt = new Date().toISOString();
     await env.DB.prepare("UPDATE lunar_apps_v2 SET manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(JSON.stringify(manifest), appId).run();
+    for (const previous of previousPackageFiles.results || []) {
+      await env.DB.prepare("UPDATE lunar_files SET status='orphaned', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='active'")
+        .bind(previous.id).run().catch(() => {});
+    }
   } catch (error) {
     let removed = false;
     try { removed = await cleanup(); } catch {}
@@ -626,7 +690,7 @@ async function uploadPackage(request, env) {
     platform,
     release: { tag, url: release.html_url || "" },
     asset: {
-      id: Number(asset.id), name: fileName, fileName, releaseTag: tag,
+      id: Number(asset.id), fileId, name: fileName, fileName, releaseTag: tag,
       url: new URL("/download/apps/" + encodeURIComponent(appId) + "/" + platform + "?sha256=" + actualSha, new URL(request.url).origin).toString(),
       size: assetSize, sha256: actualSha, contentType: isExe ? "application/vnd.microsoft.portable-executable" : "application/x-rpm"
     }
@@ -648,8 +712,9 @@ async function handleApi(request, env) {
     try {
       const result = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE status = 'published' ORDER BY name COLLATE NOCASE").all();
       const origin = new URL(request.url).origin;
+      const fileMap = await activePackageFiles(env);
       const apps = (result.results || []).map(row => {
-        try { return workerizeManifest(JSON.parse(row.manifest_json), origin); } catch { return null; }
+        try { return workerizeManifest(JSON.parse(row.manifest_json), origin, fileMap, env.APPS_REPOSITORY); } catch { return null; }
       }).filter(Boolean);
       return json({ apps, updatedAt: new Date().toISOString() }, 200, { "cache-control": "public, max-age=60, stale-while-revalidate=300" });
     } catch (error) {
@@ -660,7 +725,8 @@ async function handleApi(request, env) {
     const id = decodeURIComponent(path.slice("/api/catalog/".length));
     const row = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 WHERE id = ? AND status = 'published'").bind(id).first();
     if (!row) return json({ error: "Applicazione non trovata." }, 404);
-    return json(workerizeManifest(JSON.parse(row.manifest_json), new URL(request.url).origin));
+    const fileMap = await activePackageFiles(env);
+    return json(workerizeManifest(JSON.parse(row.manifest_json), new URL(request.url).origin, fileMap, env.APPS_REPOSITORY));
   }
   if (path === "/api/downloads/lunar" && request.method === "GET") {
     return lunarMetadata(request, env);
@@ -701,7 +767,11 @@ async function handleApi(request, env) {
   }
   if (path === "/api/admin/apps" && request.method === "GET") {
     const result = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2 ORDER BY updated_at DESC").all();
-    const apps = (result.results || []).map(row => { try { return JSON.parse(row.manifest_json); } catch { return null; } }).filter(Boolean);
+    const fileMap = await activePackageFiles(env);
+    const origin = new URL(request.url).origin;
+    const apps = (result.results || []).map(row => {
+      try { return workerizeManifest(JSON.parse(row.manifest_json), origin, fileMap, env.APPS_REPOSITORY); } catch { return null; }
+    }).filter(Boolean);
     return json({ apps });
   }
   if (path === "/api/admin/apps" && request.method === "POST") {
@@ -714,20 +784,14 @@ async function handleApi(request, env) {
     const manifest = normalizeManifest(body, id);
     if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
     if (manifest.status === "published") {
-      const availabilityError = platformAvailabilityError(manifest);
+      const availabilityError = await platformAvailabilityError(manifest, env, id);
       if (availabilityError) return json({ error: availabilityError }, 400);
-    }
-    if (manifest.status === "published") {
       const windowsReady = manifest.compatibility.windows.available === true
-        && Boolean(manifest.packages.windows.url)
-        && /^[a-f0-9]{64}$/.test(manifest.packages.windows.sha256)
-        && Boolean(manifest.packages.windows.fileName);
+        && (manifest.packages.windows.fileId || packageMatchesPlatform(manifest.packages.windows, "exe"));
       const linuxReady = (manifest.compatibility.fedora.available === true || manifest.compatibility.nobara.available === true)
-        && Boolean(manifest.packages.rpm.url)
-        && /^[a-f0-9]{64}$/.test(manifest.packages.rpm.sha256)
-        && Boolean(manifest.packages.rpm.fileName);
+        && (manifest.packages.rpm.fileId || packageMatchesPlatform(manifest.packages.rpm, "rpm"));
       if (!windowsReady && !linuxReady) {
-        return json({ error: "Per pubblicare serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma compatibile." }, 400);
+        return json({ error: "Per pubblicare serve almeno un pacchetto caricato nell'archivio Lunar e associato a una piattaforma disponibile." }, 400);
       }
     }
     const existing = await env.DB.prepare("SELECT id FROM lunar_apps_v2 WHERE id = ?").bind(id).first();
@@ -750,20 +814,14 @@ async function handleApi(request, env) {
     if (!manifest.name || !manifest.version || !manifest.category || !manifest.description) return json({ error: "Completa nome, versione, categoria e descrizione." }, 400);
     if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
     if (manifest.status === "published") {
-      const availabilityError = platformAvailabilityError(manifest);
+      const availabilityError = await platformAvailabilityError(manifest, env, id);
       if (availabilityError) return json({ error: availabilityError }, 400);
-    }
-    if (manifest.status === "published") {
       const windowsReady = manifest.compatibility.windows.available === true
-        && Boolean(manifest.packages.windows.url)
-        && /^[a-f0-9]{64}$/.test(manifest.packages.windows.sha256)
-        && Boolean(manifest.packages.windows.fileName);
+        && (manifest.packages.windows.fileId || packageMatchesPlatform(manifest.packages.windows, "exe"));
       const linuxReady = (manifest.compatibility.fedora.available === true || manifest.compatibility.nobara.available === true)
-        && Boolean(manifest.packages.rpm.url)
-        && /^[a-f0-9]{64}$/.test(manifest.packages.rpm.sha256)
-        && Boolean(manifest.packages.rpm.fileName);
+        && (manifest.packages.rpm.fileId || packageMatchesPlatform(manifest.packages.rpm, "rpm"));
       if (!windowsReady && !linuxReady) {
-        return json({ error: "Per pubblicare serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma compatibile." }, 400);
+        return json({ error: "Per pubblicare serve almeno un pacchetto caricato nell'archivio Lunar e associato a una piattaforma disponibile." }, 400);
       }
     }
     await env.DB.prepare("UPDATE lunar_apps_v2 SET name=?, category=?, version=?, status=?, manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
