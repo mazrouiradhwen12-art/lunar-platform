@@ -541,39 +541,45 @@ async function ensureGitHubDefaultBranch(apiBase, repository, headers) {
     return { error: "Impossibile verificare il branch GitHub (HTTP " + branchResponse.status + ")." };
   }
 
-  // GitHub cannot create a release in an empty repository. Seed its default
-  // branch with a harmless marker file; this is only done in the configured
-  // environment-specific app repository.
-  let seedResponse;
-  try {
-    seedResponse = await fetch(apiBase + "/contents/.lunar-archive", {
-      method: "PUT",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message: "Initialize Lunar package archive",
-        content: btoa("This repository stores Lunar application release assets.\n")
-      })
-    });
-  } catch {
-    return { error: "Connessione GitHub interrotta durante l'inizializzazione del repository vuoto." };
+  // Empty repositories have no commit/branch, so the Contents API cannot
+  // reliably seed them. Create a minimal root commit through Git Database API.
+  const postJson = async (endpoint, payload) => {
+    try {
+      return await fetch(apiBase + endpoint, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+    } catch { return null; }
+  };
+  const blob = await postJson("/git/blobs", {
+    content: "This repository stores Lunar application release assets.\n",
+    encoding: "utf-8"
+  });
+  if (!blob?.ok) return { error: "Inizializzazione repository vuoto: creazione blob Git fallita (HTTP " + (blob?.status || "rete") + "). Verifica Contents: write." };
+  const blobData = await blob.json();
+  const tree = await postJson("/git/trees", {
+    tree: [{ path: ".lunar-archive", mode: "100644", type: "blob", sha: blobData.sha }]
+  });
+  if (!tree?.ok) return { error: "Inizializzazione repository vuoto: creazione tree Git fallita (HTTP " + (tree?.status || "rete") + ")." };
+  const treeData = await tree.json();
+  const commit = await postJson("/git/commits", {
+    message: "Initialize Lunar package archive",
+    tree: treeData.sha,
+    parents: []
+  });
+  if (!commit?.ok) return { error: "Inizializzazione repository vuoto: creazione commit Git fallita (HTTP " + (commit?.status || "rete") + ")." };
+  const commitData = await commit.json();
+  const createdRef = await postJson("/git/refs", { ref: "refs/heads/" + branch, sha: commitData.sha });
+  if (!createdRef?.ok && createdRef.status !== 422) {
+    return { error: "Inizializzazione repository vuoto: creazione branch fallita (HTTP " + (createdRef?.status || "rete") + "). Verifica Contents: write." };
   }
-  if (!seedResponse.ok && seedResponse.status !== 422) {
-    const details = await seedResponse.clone().json().catch(() => ({}));
-    const reason = typeof details.message === "string" ? " " + details.message : "";
-    return {
-      error: "Non è stato possibile inizializzare il repository GitHub vuoto (HTTP " + seedResponse.status + "). Verifica il permesso Contents: write." + reason
-    };
-  }
-  // A concurrent first upload may have created the branch while this request
-  // was writing the marker; confirm the branch exists before creating a release.
   try {
     branchResponse = await fetch(apiBase + "/branches/" + encodeURIComponent(branch), { headers });
   } catch {
     return { error: "Connessione GitHub interrotta dopo l'inizializzazione del repository." };
   }
-  if (!branchResponse.ok) {
-    return { error: "GitHub non ha creato il branch predefinito dopo l'inizializzazione (HTTP " + branchResponse.status + ")." };
-  }
+  if (!branchResponse.ok) return { error: "GitHub non conferma il branch predefinito dopo l'inizializzazione (HTTP " + branchResponse.status + ")." };
   return { branch };
 }
 
