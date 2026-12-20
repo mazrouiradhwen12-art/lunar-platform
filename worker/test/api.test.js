@@ -398,12 +398,9 @@ function mockPackageGitHub(expectedRepository, digestOverride = "", deleteStatus
     if (url.endsWith("/branches/main")) return emptyRepository && !emptyRepositoryInitialized
       ? new Response("{}", { status: 404 })
       : Response.json({ name: "main" });
-    if (url.endsWith("/git/blobs") && init.method === "POST") return Response.json({ sha: "blob-sha" });
-    if (url.endsWith("/git/trees") && init.method === "POST") return Response.json({ sha: "tree-sha" });
-    if (url.endsWith("/git/commits") && init.method === "POST") return Response.json({ sha: "commit-sha" });
-    if (url.endsWith("/git/refs") && init.method === "POST") {
+    if (url.endsWith("/contents/README.md") && init.method === "PUT") {
       emptyRepositoryInitialized = true;
-      return Response.json({ ref: "refs/heads/main" });
+      return Response.json({ content: { path: "README.md" } }, { status: 201 });
     }
     if (url.endsWith("/releases/tags/app-demo-app-v1.2.3")) return new Response("{}", { status: 404 });
     if (url.endsWith("/releases") && init.method === "POST") {
@@ -501,10 +498,8 @@ test("package upload initializes an empty private GitHub repository before creat
     const bytes = validRpmTestBytes();
     const response = await worker.fetch(rawPackageRequest(cookie, bytes), env);
     assert.equal(response.status, 200);
-    assert.ok(mock.calls.some(call => call.url.endsWith("/git/blobs") && call.method === "POST"));
-    assert.ok(mock.calls.some(call => call.url.endsWith("/git/trees") && call.method === "POST"));
-    assert.ok(mock.calls.some(call => call.url.endsWith("/git/commits") && call.method === "POST"));
-    assert.ok(mock.calls.some(call => call.url.endsWith("/git/refs") && call.method === "POST"));
+    assert.ok(mock.calls.some(call => call.url.endsWith("/contents/README.md") && call.method === "PUT"), "An empty repository must be seeded through the Contents API.");
+    assert.ok(!mock.calls.some(call => call.url.includes("/git/")), "The Git Database API must not be used.");
     assert.ok(mock.calls.some(call => call.url.endsWith("/releases") && call.method === "POST"));
   } finally { mock.restore(); }
 });

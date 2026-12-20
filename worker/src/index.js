@@ -541,38 +541,24 @@ async function ensureGitHubDefaultBranch(apiBase, repository, headers) {
     return { error: "Impossibile verificare il branch GitHub (HTTP " + branchResponse.status + ")." };
   }
 
-  // Empty repositories have no commit/branch, so the Contents API cannot
-  // reliably seed them. Create a minimal root commit through Git Database API.
-  const postJson = async (endpoint, payload) => {
-    try {
-      return await fetch(apiBase + endpoint, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-    } catch { return null; }
-  };
-  const blob = await postJson("/git/blobs", {
-    content: "This repository stores Lunar application release assets.\n",
-    encoding: "utf-8"
-  });
-  if (!blob?.ok) return { error: "Inizializzazione repository vuoto: creazione blob Git fallita (HTTP " + (blob?.status || "rete") + "). Verifica Contents: write." };
-  const blobData = await blob.json();
-  const tree = await postJson("/git/trees", {
-    tree: [{ path: ".lunar-archive", mode: "100644", type: "blob", sha: blobData.sha }]
-  });
-  if (!tree?.ok) return { error: "Inizializzazione repository vuoto: creazione tree Git fallita (HTTP " + (tree?.status || "rete") + ")." };
-  const treeData = await tree.json();
-  const commit = await postJson("/git/commits", {
-    message: "Initialize Lunar package archive",
-    tree: treeData.sha,
-    parents: []
-  });
-  if (!commit?.ok) return { error: "Inizializzazione repository vuoto: creazione commit Git fallita (HTTP " + (commit?.status || "rete") + ")." };
-  const commitData = await commit.json();
-  const createdRef = await postJson("/git/refs", { ref: "refs/heads/" + branch, sha: commitData.sha });
-  if (!createdRef?.ok && createdRef.status !== 422) {
-    return { error: "Inizializzazione repository vuoto: creazione branch fallita (HTTP " + (createdRef?.status || "rete") + "). Verifica Contents: write." };
+  // Empty repositories have no commit/branch: the Contents API creates the
+  // first commit and the default branch (the Git Database API returns 409).
+  let seeded;
+  try {
+    seeded = await fetch(apiBase + "/contents/README.md", {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "Initialize Lunar package archive",
+        content: btoa("This repository stores Lunar application release assets.\n"),
+        branch
+      })
+    });
+  } catch {
+    return { error: "Connessione GitHub interrotta durante l'inizializzazione del repository." };
+  }
+  if (!seeded.ok && seeded.status !== 422) {
+    return { error: "Inizializzazione repository vuoto fallita (HTTP " + seeded.status + "). Verifica Contents: write." };
   }
   try {
     branchResponse = await fetch(apiBase + "/branches/" + encodeURIComponent(branch), { headers });
