@@ -570,6 +570,9 @@ jobs:
             set -e
             if test "$gui_status" -ne 124; then
               cat /tmp/lunar-gui-smoke.log
+              echo "===== Lunar diagnostic log ====="
+              cat /root/.local/share/Lunar/lunar.log || true
+              echo "===== End Lunar diagnostic log ====="
               echo "Lunar GUI did not remain open (exit code: $gui_status)"
               exit 1
             fi
