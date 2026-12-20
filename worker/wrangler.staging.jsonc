@@ -12,7 +12,7 @@
   "d1_databases": [{
     "binding": "DB",
     "database_name": "lunar-staging-db",
-    "database_id": "REPLACE_WITH_ID_FROM_WRANGLER_D1_CREATE",
+    "database_id": "7963d2b2-4512-4a6f-865d-3df49fbc2140",
     "migrations_dir": "migrations"
   }],
   "vars": {
