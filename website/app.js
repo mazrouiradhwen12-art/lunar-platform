@@ -150,7 +150,7 @@
       }
     } catch (error) {
       const reason = error?.message || "La verifica della release GitHub non è riuscita.";
-      showReleaseStatus(reason + " I download si attiveranno quando la release v2.0.0 includerà i file e i checksum corretti.");
+      showReleaseStatus(reason + " I download si attiveranno quando GitHub pubblicherà una release stabile con installer e checksum validi.");
     }
   }
 
