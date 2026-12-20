@@ -465,6 +465,15 @@ function hexDigest(buffer) {
   return [...new Uint8Array(buffer)].map(value => value.toString(16).padStart(2, "0")).join("");
 }
 
+// uploads.github.com rejects chunked bodies ("Bad Content-Length"): on Workers
+// a streamed body only gets a real Content-Length through FixedLengthStream.
+function fixedLengthBody(stream, size) {
+  if (typeof FixedLengthStream === "undefined" || !Number.isSafeInteger(size) || size <= 0) return stream;
+  const fixed = new FixedLengthStream(size);
+  stream.pipeTo(fixed.writable).catch(() => {});
+  return fixed.readable;
+}
+
 function limitAndDigestUpload(body, maxBytes, declaredSize) {
   const digestStream = new crypto.DigestStream("SHA-256");
   const digestWriter = digestStream.getWriter();
@@ -679,7 +688,7 @@ async function uploadPackage(request, env) {
     uploadResponse = await fetch(uploadUrl.toString(), {
       method: "POST",
       headers: { ...githubHeaders, "Content-Type": "application/octet-stream" },
-      body: uploadStream.body
+      body: fixedLengthBody(uploadStream.body, declared.size)
     });
   } catch {
     const reason = uploadStream.failure?.message;
@@ -1077,7 +1086,7 @@ async function handleApi(request, env) {
       uploaded = await fetch(uploadUrl.toString(), {
         method: "POST",
         headers: { ...headers, "Content-Type": acceptedMime },
-        body: uploadStream.body
+        body: fixedLengthBody(uploadStream.body, declared.size)
       });
     } catch {
       const reason = uploadStream.failure?.message;
