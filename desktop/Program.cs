@@ -21,13 +21,6 @@ internal static class Program
             LunarLog.Write("Eccezione non osservata in un task.", e.Exception);
             e.SetObserved();
         };
-        Dispatcher.UIThread.UnhandledException += (_, e) =>
-        {
-            LunarLog.Write("Eccezione non gestita nel thread UI.", e.Exception);
-            e.Handled = true;
-            ShowFatalError();
-        };
-
         if (args.Length == 1 && args[0] == "--version")
         {
             var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "unknown";
@@ -46,6 +39,19 @@ internal static class Program
             ShowFatalStartupError(ex);
             Environment.ExitCode = 1;
         }
+    }
+
+    internal static void AttachDispatcherExceptionHandler()
+    {
+        // Access Dispatcher.UIThread only after Avalonia has initialized the
+        // platform backend. Touching it before AppBuilder startup can leave
+        // the dispatcher without a platform main loop on Linux.
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            LunarLog.Write("Eccezione non gestita nel thread UI.", e.Exception);
+            e.Handled = true;
+            ShowFatalError();
+        };
     }
 
     private static void ShowFatalError()
@@ -74,7 +80,6 @@ internal static class Program
 
     private static void ShowFatalStartupError(Exception exception)
     {
-        var root = exception.GetBaseException();
         var message = "Lunar non è riuscito ad avviarsi.\n\n"
             + exception.ToString()
             + "\n\nLog diagnostico: " + LunarLog.LogPath;
@@ -140,6 +145,7 @@ public sealed class LunarDesktopApplication : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Program.AttachDispatcherExceptionHandler();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = new MainWindow();
         base.OnFrameworkInitializationCompleted();
