@@ -14,16 +14,16 @@ JOIN lunar_files AS f
   ON f.file_kind='image'
  AND f.status='active'
  AND (
-   json_extract(a.manifest_json, '$.graphics.icon') LIKE '%/media/' || f.release_tag || '/' || f.file_name
-   OR json_extract(a.manifest_json, '$.graphics.banner') LIKE '%/media/' || f.release_tag || '/' || f.file_name
-   OR json_extract(a.manifest_json, '$.graphics.cover') LIKE '%/media/' || f.release_tag || '/' || f.file_name
-   OR json_extract(a.manifest_json, '$.graphics.icon') LIKE '%/releases/download/' || f.release_tag || '/' || f.file_name
-   OR json_extract(a.manifest_json, '$.graphics.banner') LIKE '%/releases/download/' || f.release_tag || '/' || f.file_name
-   OR json_extract(a.manifest_json, '$.graphics.cover') LIKE '%/releases/download/' || f.release_tag || '/' || f.file_name
+   instr(json_extract(a.manifest_json, '$.graphics.icon'), '/media/' || f.release_tag || '/' || f.file_name) > 0
+   OR instr(json_extract(a.manifest_json, '$.graphics.banner'), '/media/' || f.release_tag || '/' || f.file_name) > 0
+   OR instr(json_extract(a.manifest_json, '$.graphics.cover'), '/media/' || f.release_tag || '/' || f.file_name) > 0
+   OR instr(json_extract(a.manifest_json, '$.graphics.icon'), '/releases/download/' || f.release_tag || '/' || f.file_name) > 0
+   OR instr(json_extract(a.manifest_json, '$.graphics.banner'), '/releases/download/' || f.release_tag || '/' || f.file_name) > 0
+   OR instr(json_extract(a.manifest_json, '$.graphics.cover'), '/releases/download/' || f.release_tag || '/' || f.file_name) > 0
    OR EXISTS (
      SELECT 1 FROM json_each(a.manifest_json, '$.graphics.screenshots') AS screenshot
-     WHERE screenshot.value LIKE '%/media/' || f.release_tag || '/' || f.file_name
-        OR screenshot.value LIKE '%/releases/download/' || f.release_tag || '/' || f.file_name
+     WHERE instr(screenshot.value, '/media/' || f.release_tag || '/' || f.file_name) > 0
+        OR instr(screenshot.value, '/releases/download/' || f.release_tag || '/' || f.file_name) > 0
    )
 )
 WHERE f.github_repository IN ('mazrouiradhwen12-art/lunar-apps', 'mazrouiradhwen12-art/lunar-apps-staging');
