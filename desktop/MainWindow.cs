@@ -27,10 +27,10 @@ public sealed class MainWindow : Window
     private string _lastNotifiedLunarVersion = "";
     private readonly LocalState _state = new();
     private readonly List<LunarApp> _catalog = [];
-    private readonly TextBlock _status = new() { Foreground = Brush.Parse("#687385"), FontSize = 11 };
-    private readonly TextBlock _pageTitle = new() { FontSize = 25, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#20242B") };
-    private readonly TextBlock _pageSubtitle = new() { FontSize = 11, Foreground = Brush.Parse("#77818B") };
-    private readonly StackPanel _pageBody = new() { Spacing = 16 };
+    private readonly TextBlock _status = new() { Foreground = Brush.Parse(LunarDesignTokens.Muted), FontSize = 11 };
+    private readonly TextBlock _pageTitle = new() { FontSize = 25, FontWeight = FontWeight.Bold, Foreground = Brush.Parse(LunarDesignTokens.Ink) };
+    private readonly TextBlock _pageSubtitle = new() { FontSize = 11, Foreground = Brush.Parse(LunarDesignTokens.Muted) };
+    private readonly StackPanel _pageBody = new() { Spacing = LunarDesignTokens.Space4 };
     private readonly Dictionary<string, Button> _navigationButtons = new(StringComparer.OrdinalIgnoreCase);
     private readonly ScrollViewer _pageScroll;
     private readonly string _configDirectory;
@@ -50,7 +50,7 @@ public sealed class MainWindow : Window
         Height = 780;
         MinWidth = 860;
         MinHeight = 620;
-        Background = Brush.Parse("#F5F7F8");
+        Background = Brush.Parse(LunarDesignTokens.Background);
         _configDirectory = GetConfigDirectory();
         LoadLocalState();
         LoadCatalogCache();
@@ -63,7 +63,7 @@ public sealed class MainWindow : Window
         var header = new Border
         {
             Background = Brushes.White,
-            BorderBrush = Brush.Parse("#E5E8EB"),
+            BorderBrush = Brush.Parse(LunarDesignTokens.Line),
             BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(28, 18),
             Child = CreateHeaderContent()
@@ -75,7 +75,7 @@ public sealed class MainWindow : Window
         main.Children.Add(_pageScroll);
         var statusBar = new Border
         {
-            BorderBrush = Brush.Parse("#E5E8EB"),
+            BorderBrush = Brush.Parse(LunarDesignTokens.Line),
             BorderThickness = new Thickness(0, 1, 0, 0),
             Background = Brushes.White,
             Padding = new Thickness(28, 10),
@@ -119,7 +119,7 @@ public sealed class MainWindow : Window
             Text = "Lunar",
             FontSize = 24,
             FontWeight = FontWeight.Bold,
-            Foreground = Brush.Parse("#20242B")
+            Foreground = Brush.Parse(LunarDesignTokens.Ink)
         });
         brand.Children.Add(new TextBlock
         {
@@ -266,13 +266,13 @@ public sealed class MainWindow : Window
             FontSize = 11
         };
 
-        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = LunarDesignTokens.Space3 };
         toolbar.Children.Add(new Border
         {
             Background = Brushes.White,
             BorderBrush = Brush.Parse("#E5E9EC"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(11),
+            CornerRadius = new CornerRadius(LunarDesignTokens.RadiusControl),
             Padding = new Thickness(10, 2),
             Child = search
         });
@@ -315,7 +315,7 @@ public sealed class MainWindow : Window
                     Background = Brushes.White,
                     BorderBrush = Brush.Parse("#E8ECEF"),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(13),
+                    CornerRadius = new CornerRadius(LunarDesignTokens.RadiusControl),
                     Padding = new Thickness(20),
                     Child = Body(message)
                 });
@@ -442,7 +442,7 @@ public sealed class MainWindow : Window
 
     private Control CreateAppCard(LunarApp app, string? extra = null)
     {
-        var content = new StackPanel { Spacing = 11 };
+        var content = new StackPanel { Spacing = LunarDesignTokens.Space3 };
         var identity = new Grid { ColumnDefinitions = new ColumnDefinitions("56,*") };
 
         var initial = string.IsNullOrWhiteSpace(app.Name) ? "L" : app.Name[..1].ToUpperInvariant();
@@ -451,7 +451,7 @@ public sealed class MainWindow : Window
             Width = 48,
             Height = 48,
             CornerRadius = new CornerRadius(13),
-            Background = Brush.Parse("#F0F3F2"),
+            Background = Brush.Parse(LunarDesignTokens.SurfaceSoft),
             ClipToBounds = true,
             Child = new TextBlock
             {
@@ -498,7 +498,7 @@ public sealed class MainWindow : Window
         var availability = new Border
         {
             Background = Brush.Parse(valid ? "#EFF7F1" : "#F5F2F2"),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(LunarDesignTokens.RadiusControl),
             Padding = new Thickness(9, 6),
             HorizontalAlignment = HorizontalAlignment.Left,
             Child = Label(
@@ -534,7 +534,7 @@ public sealed class MainWindow : Window
         {
             Content = "Non è il tuo sistema?",
             Background = Brushes.Transparent,
-            Foreground = Brush.Parse("#C03943"),
+            Foreground = Brush.Parse(LunarDesignTokens.Danger),
             Padding = new Thickness(0, 3),
             HorizontalAlignment = HorizontalAlignment.Left,
             FontSize = 10,
@@ -548,9 +548,9 @@ public sealed class MainWindow : Window
             Width = 360,
             Margin = new Thickness(0, 0, 12, 12),
             Background = Brushes.White,
-            BorderBrush = Brush.Parse("#E7EBED"),
+            BorderBrush = Brush.Parse(LunarDesignTokens.Line),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(LunarDesignTokens.RadiusCard),
             Padding = new Thickness(15),
             Child = content
         };
@@ -1206,7 +1206,7 @@ public sealed class MainWindow : Window
         panel.Children.Add(Body(message));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
         var cancel = new Button { Content = "Annulla" };
-        var accept = new Button { Content = "Continua", Background = Brush.Parse("#167B49"), Foreground = Brushes.White };
+        var accept = new Button { Content = "Continua", Background = Brush.Parse(LunarDesignTokens.Success), Foreground = Brushes.White };
         buttons.Children.Add(cancel); buttons.Children.Add(accept); panel.Children.Add(buttons);
         var dialog = new Window { Title = title, Width = 430, Height = 260, MinWidth = 360, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Brushes.White, Content = panel };
         cancel.Click += (_, _) => dialog.Close(false);
@@ -1522,7 +1522,7 @@ public sealed class MainWindow : Window
     private static Border Card() => new()
     {
         Background = Brushes.White,
-        BorderBrush = Brush.Parse("#E4E7EB"),
+        BorderBrush = Brush.Parse(LunarDesignTokens.Line),
         BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(9),
         Padding = new Thickness(20)
@@ -1533,7 +1533,7 @@ public sealed class MainWindow : Window
         var stack = new StackPanel { Spacing = 4 };
         stack.Children.Add(Label(title, 10, "#7A838C"));
         stack.Children.Add(Heading(value, 24));
-        return new Border { Background = Brushes.White, BorderBrush = Brush.Parse("#E4E7EB"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(17), Child = stack };
+        return new Border { Background = Brushes.White, BorderBrush = Brush.Parse(LunarDesignTokens.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(17), Child = stack };
     }
 
     private static Control SettingRow(string title, string value)
@@ -1548,7 +1548,7 @@ public sealed class MainWindow : Window
         left.Children.Add(Heading(title, 14));
         left.Children.Add(Label(description, 10, "#74808A"));
         row.Children.Add(left); row.Children.Add(input);
-        return new Border { Background = Brushes.White, BorderBrush = Brush.Parse("#E4E7EB"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(17), Child = row };
+        return new Border { Background = Brushes.White, BorderBrush = Brush.Parse(LunarDesignTokens.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(17), Child = row };
     }
 
     private static string FormatBytes(long bytes)
@@ -1565,10 +1565,10 @@ public sealed class MainWindow : Window
         return value.ToString("0.#") + " " + units[unit];
     }
 
-    private static TextBlock Heading(string text, double size) => new() { Text = text, FontSize = size, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#20242B"), TextWrapping = TextWrapping.Wrap };
+    private static TextBlock Heading(string text, double size) => new() { Text = text, FontSize = size, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse(LunarDesignTokens.Ink), TextWrapping = TextWrapping.Wrap };
     private static TextBlock Body(string text) => new() { Text = text, FontSize = 12, Foreground = Brush.Parse("#626D78"), TextWrapping = TextWrapping.Wrap, LineHeight = 19 };
     private static TextBlock Label(string text, double size, string color) => new() { Text = text, FontSize = size, Foreground = Brush.Parse(color), TextWrapping = TextWrapping.Wrap };
-    private static TextBlock Eyebrow(string text) => new() { Text = text, FontSize = 9, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#167B49"), LetterSpacing = 1.2 };
+    private static TextBlock Eyebrow(string text) => new() { Text = text, FontSize = 9, FontWeight = FontWeight.Bold, Foreground = Brush.Parse(LunarDesignTokens.Success), LetterSpacing = 1.2 };
     private static Button ActionButton(string text, Action action, string background, bool enabled = true, string foreground = "#FFFFFF")
     {
         var button = new Button

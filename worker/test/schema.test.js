@@ -27,6 +27,33 @@ test("production and staging route API, download and media requests through the 
   assert.notEqual(production.d1_databases[0].database_name, staging.d1_databases[0].database_name);
 });
 
+test("desktop and website Store use the same visual palette, radii and spacing scale", async () => {
+  const tokens = await read("../desktop/LunarDesignTokens.cs");
+  const css = await read("../website/styles.css");
+  for (const [name, value] of [
+    ["Ink", "#20242A"],
+    ["Muted", "#6D7580"],
+    ["Line", "#E4E7EB"],
+    ["Paper", "#FFFFFF"],
+    ["Background", "#F6F7F8"],
+    ["Accent", "#2F81F7"],
+    ["Success", "#238636"],
+    ["Danger", "#B42332"],
+    ["SurfaceRaised", "#F6F8FA"]
+  ]) {
+    assert.match(tokens, new RegExp(name + " = \\"" + value + "\\\""));
+    assert.ok(css.includes(value), "Website palette must include " + name);
+  }
+  assert.match(tokens, /RadiusCard = 12/);
+  assert.match(tokens, /RadiusControl = 9/);
+  assert.match(tokens, /Space1 = 4/);
+  assert.match(tokens, /Space4 = 16/);
+  assert.match(css, /--radius-card:\s*12px/);
+  assert.match(css, /--radius-control:\s*9px/);
+  assert.match(css, /--space-1:\s*4px/);
+  assert.match(css, /--space-4:\s*16px/);
+});
+
 test("Windows installer is per-user and RPM application files use least-privilege modes", async () => {
   const installer = await read("../installer/Lunar.iss");
   assert.match(installer, /DefaultDirName=\{localappdata\}\\Programs\\Lunar/i);
