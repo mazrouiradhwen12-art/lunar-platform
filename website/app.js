@@ -265,11 +265,8 @@
   }
   function effectivePlatform(app) {
     const preferred = appPreference(app);
-    const candidates = preferred === "windows"
-      ? ["windows", "linux"]
-      : preferred === "linux"
-        ? ["linux", "windows"]
-        : ["windows", "linux"];
+    if (preferred !== "windows" && preferred !== "linux") return "unsupported";
+    const candidates = preferred === "windows" ? ["windows", "linux"] : ["linux", "windows"];
     return candidates.find(platform => platformPackage(app, platform)) || preferred;
   }
   function availabilitySummary(app, preferred, selected) {

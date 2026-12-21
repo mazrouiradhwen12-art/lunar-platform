@@ -100,6 +100,8 @@ test("website Store restores catalog, details, platform choice and publication r
   assert.match(app, /function renderStore\(\)/);
   assert.match(app, /function applyAppPalette\(element, app\)/);
   assert.match(app, /function effectivePlatform\(app\)/);
+  assert.match(app, /if \(preferred !== "windows" && preferred !== "linux"\) return "unsupported"/);
+
   assert.match(app, /return candidates\.find\(platform => platformPackage\(app, platform\)\) \|\| preferred/);
   assert.match(app, /function availabilitySummary\(app, preferred, selected\)/);
   assert.match(app, /function validPalette\(value\)/);
