@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash, webcrypto } from "node:crypto";
+import { createHash, randomUUID, webcrypto } from "node:crypto";
 import worker from "../src/index.js";
 
 globalThis.crypto ??= webcrypto;
@@ -29,12 +29,13 @@ if (typeof globalThis.crypto.DigestStream !== "function") {
 }
 
 class FakeD1 {
-  constructor({ fail = false, existingIds = [], catalogApps = [], appRows = [], fileRows = [] } = {}) {
+  constructor({ fail = false, existingIds = [], catalogApps = [], appRows = [], fileRows = [], packageRefs = [] } = {}) {
     this.fail = fail;
     this.existingIds = new Set(existingIds);
     this.catalogApps = catalogApps;
     this.appRows = new Map(appRows.map(row => [row.id, row]));
     this.fileRows = new Map(fileRows.map(row => [row.id, row]));
+    this.packageRefs = [...packageRefs];
     this.executed = [];
   }
 
@@ -50,6 +51,9 @@ class FakeD1 {
         if (db.fail) throw new Error("D1 unavailable");
         if (sql.includes("SELECT COUNT(*) AS count FROM lunar_apps_v2")) return { count: 0 };
         if (sql.includes("SELECT window_start, attempts FROM lunar_admin_login_attempts")) return null;
+        if (sql.includes("SELECT app_id FROM lunar_app_package_files WHERE file_id=?")) {
+          return db.packageRefs.find(row => row.file_id === this.values[0]) || null;
+        }
         if (sql.includes("SELECT * FROM lunar_files WHERE id = ?")) return db.fileRows.get(this.values[0]) || null;
         if (sql.includes("FROM lunar_files WHERE id=?")) return db.fileRows.get(this.values[0]) || null;
         if (sql.includes("SELECT status, manifest_json FROM lunar_apps_v2 WHERE id = ?")) return db.appRows.get(this.values[0]) || null;
@@ -74,7 +78,32 @@ class FakeD1 {
       async run() {
         if (db.fail) throw new Error("D1 unavailable");
         db.executed.push({ sql, values: this.values });
-        if (sql.startsWith("INSERT INTO lunar_files")) {
+        if (sql.startsWith("INSERT INTO lunar_app_package_files")) {
+          const [app_id, file_id, platform] = this.values;
+          db.packageRefs = db.packageRefs.filter(row => row.app_id !== app_id || row.platform !== platform);
+          db.packageRefs.push({ app_id, file_id, platform });
+        } else if (sql.startsWith("DELETE FROM lunar_app_package_files WHERE app_id=? AND platform=?")) {
+          const [app_id, platform] = this.values;
+          db.packageRefs = db.packageRefs.filter(row => row.app_id !== app_id || row.platform !== platform);
+        } else if (sql.startsWith("DELETE FROM lunar_app_package_files WHERE app_id=?")) {
+          const [app_id] = this.values;
+          db.packageRefs = db.packageRefs.filter(row => row.app_id !== app_id);
+        } else if (sql.startsWith("INSERT INTO lunar_apps_v2")) {
+          const [id, name, category, version, status, manifest_json] = this.values;
+          db.existingIds.add(id);
+          db.appRows.set(id, { id, name, category, version, status, manifest_json });
+        } else if (sql.startsWith("UPDATE lunar_apps_v2 SET name=")) {
+          const [name, category, version, status, manifest_json, id] = this.values;
+          const previous = db.appRows.get(id) || { id };
+          db.appRows.set(id, { ...previous, id, name, category, version, status, manifest_json });
+        } else if (sql.startsWith("UPDATE lunar_apps_v2 SET status='archived'")) {
+          const [manifest_json, id] = this.values;
+          const previous = db.appRows.get(id) || { id };
+          db.appRows.set(id, { ...previous, id, status: "archived", manifest_json });
+        } else if (sql.startsWith("DELETE FROM lunar_files")) {
+          const [id] = this.values;
+          db.fileRows.delete(id);
+        } else if (sql.startsWith("INSERT INTO lunar_files")) {
           const [id, github_repository, release_tag, github_asset_id, file_name, content_type, platform, size_bytes, sha256, app_id] = this.values;
           db.fileRows.set(id, {
             id, github_repository, release_tag, github_asset_id, file_name, content_type,
@@ -94,14 +123,20 @@ class FakeD1 {
     };
     return statement;
   }
+
+  async batch(statements) {
+    const results = [];
+    for (const statement of statements) results.push(await statement.run());
+    return results;
+  }
 }
 
 function createEnv(options = {}) {
   return {
     DB: new FakeD1(options),
-    ADMIN_TOKEN: "lunar-test-admin-token-0123456789",
-    SESSION_SECRET: "lunar-test-session-secret-0123456789",
-    GITHUB_READ_TOKEN: "gh-read-test-token",
+    ADMIN_TOKEN: "test-admin-" + randomUUID(),
+    SESSION_SECRET: "test-session-" + randomUUID(),
+    GITHUB_READ_TOKEN: "test-read-" + randomUUID(),
     LUNAR_ENV: "production",
     APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps"
   };
@@ -120,8 +155,21 @@ async function login(env) {
   assert.equal(response.status, 200);
   const setCookie = response.headers.get("set-cookie");
   assert.ok(setCookie?.startsWith("lunar_admin="), "login must set the admin session cookie");
+  assert.match(setCookie, /; Path=\//i);
+  assert.match(setCookie, /; HttpOnly/i);
+  assert.match(setCookie, /; Secure/i);
+  assert.match(setCookie, /; SameSite=Strict/i);
+  assert.match(setCookie, /; Max-Age=28800/i);
   return setCookie.split(";")[0];
 }
+
+test("worker sources and local examples contain no live GitHub token strings", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const path of ["../src/index.js", "../src/release-proxy.js", "../.dev.vars.example"]) {
+    const source = await readFile(new URL(path, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/);
+  }
+});
 
 test("health reports a working D1 database", async () => {
   const env = createEnv();
@@ -194,25 +242,17 @@ test("public catalog exposes numeric package sizes for the desktop C# contract",
 });
 
 
-test("public catalog preserves uploaded Worker media URLs and approved HTTPS image URLs", async () => {
+test("public catalog proxies same-origin media and rejects third-party image URLs", async () => {
   const origin = "https://lunar.example";
-  const sha256 = "a".repeat(64);
   const manifest = {
-    id: "image-app",
-    name: "Image App",
-    version: "1.0.0",
-    category: "Grafica e design",
-    shortDescription: "Image URL normalization test.",
-    description: "Test application.",
-    status: "published",
+    id: "image-app", name: "Image App", developer: "Test Team",
+    version: "1.0.0", category: "Grafica e design",
+    shortDescription: "Image URL normalization test.", status: "published",
     graphics: {
       icon: origin + "/media/lunar-media/icon.png",
       banner: "https://cdn.example.test/banners/banner.webp?width=900",
       cover: "https://github.com/mazrouiradhwen12-art/lunar-platform/releases/download/lunar-media/cover.jpg",
-      screenshots: [
-        origin + "/media/lunar-media/screen.png",
-        "https://cdn.example.test/screens/screen-2.webp"
-      ]
+      screenshots: [origin + "/media/lunar-media/screen.png", "https://cdn.example.test/screens/screen-2.webp"]
     },
     compatibility: { windows: { available: false }, fedora: { available: false }, nobara: { available: false } },
     packages: {}
@@ -222,12 +262,29 @@ test("public catalog preserves uploaded Worker media URLs and approved HTTPS ima
   assert.equal(response.status, 200);
   const app = (await response.json()).apps[0];
   assert.equal(app.graphics.icon, origin + "/media/lunar-media/icon.png");
-  assert.equal(app.graphics.banner, "https://cdn.example.test/banners/banner.webp?width=900");
+  assert.equal(app.graphics.banner, "");
   assert.equal(app.graphics.cover, origin + "/media/lunar-media/cover.jpg");
-  assert.deepEqual(app.graphics.screenshots, [
-    origin + "/media/lunar-media/screen.png",
-    "https://cdn.example.test/screens/screen-2.webp"
-  ]);
+  assert.deepEqual(app.graphics.screenshots, [origin + "/media/lunar-media/screen.png"]);
+});
+
+test("security headers apply to API and static assets without CORS or inline policy exceptions", async () => {
+  const env = createEnv();
+  env.ASSETS = { async fetch() { return new Response("<!doctype html><script src='/app.js'></script>"); } };
+  const apiResponse = await worker.fetch(new Request("https://lunar.example/api/catalog", {
+    headers: { Origin: "https://attacker.example" }
+  }), env);
+  const assetResponse = await worker.fetch(new Request("https://lunar.example/"), env);
+  for (const response of [apiResponse, assetResponse]) {
+    const csp = response.headers.get("Content-Security-Policy") || "";
+    assert.match(csp, /script-src 'self'/);
+    assert.match(csp, /style-src 'self'/);
+    assert.match(csp, /connect-src 'self'/);
+    assert.match(csp, /img-src 'self' blob:/);
+    assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|https:\/\//);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), null);
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(response.headers.get("X-Frame-Options"), "DENY");
+  }
 });
 
 test("admin APIs reject requests without a session", async () => {
@@ -236,14 +293,24 @@ test("admin APIs reject requests without a session", async () => {
   assert.equal(response.status, 401);
 });
 
-test("admin writes reject cross-origin requests", async () => {
+test("unauthenticated admin POST, PUT and DELETE always return 401 before Origin checking", async () => {
+  const cases = [
+    ["POST", "/api/admin/apps"],
+    ["PUT", "/api/admin/apps/demo-app"],
+    ["DELETE", "/api/admin/files/file-1"]
+  ];
+  for (const [method, path] of cases) {
+    const response = await worker.fetch(new Request("https://lunar.example" + path, { method }), createEnv());
+    assert.equal(response.status, 401, method + " " + path + " must require a session.");
+  }
+});
+
+test("authenticated admin writes reject cross-origin requests", async () => {
   const env = createEnv();
+  const cookie = await login(env);
   const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
     method: "POST",
-    headers: {
-      "Origin": "https://attacker.example",
-      "Content-Type": "application/json"
-    },
+    headers: { Origin: "https://attacker.example", Cookie: cookie, "Content-Type": "application/json" },
     body: JSON.stringify({})
   }), env);
   assert.equal(response.status, 403);
@@ -447,6 +514,7 @@ test("package uploads use the environment-specific apps repository, create a pre
       assert.equal(data.asset.sha256, expectedSha);
       const storedApp = JSON.parse(env.DB.appRows.get("demo-app").manifest_json);
       assert.deepEqual(storedApp.packages.rpm, { fileId: data.asset.fileId, architectures: [] });
+      assert.deepEqual(env.DB.packageRefs, [{ app_id: "demo-app", file_id: data.asset.fileId, platform: "rpm" }]);
       const storedFile = env.DB.fileRows.get(data.asset.fileId);
       assert.equal(storedFile.github_asset_id, 777);
       assert.equal(storedFile.sha256, expectedSha);
@@ -730,6 +798,82 @@ test("admin file dashboard returns D1 registry metadata", async () => {
   assert.equal(data.files[0].download_count, 12);
 });
 
+test("file deletion is blocked when a published manifest references its D1 fileId", async () => {
+  const manifest = { packages: { windows: {}, rpm: { fileId: "file-linked-uuid" } } };
+  const env = createEnv({
+    fileRows: [{
+      id: "file-linked-uuid", github_repository: "mazrouiradhwen12-art/lunar-apps",
+      github_asset_id: 177, app_id: "demo-app", platform: "rpm", file_kind: "package", status: "active"
+    }],
+    appRows: [{ id: "demo-app", status: "published", manifest_json: JSON.stringify(manifest) }],
+    packageRefs: [{ app_id: "demo-app", file_id: "file-linked-uuid", platform: "rpm" }]
+  });
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("In-use package must not be deleted."); };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/file-linked-uuid", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
+    }), env);
+    assert.equal(response.status, 409);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("published apps require developer and icon and default title/subtitle from name and short description", async () => {
+  const env = createEnv();
+  const cookie = await login(env);
+  const base = {
+    id: "publish-metadata", name: "Publish Metadata", version: "1.2.3",
+    category: "Utility", shortDescription: "Short description required for the store.",
+    compatibility: { windows: { available: true, architectures: ["x86_64"] }, fedora: { available: false }, nobara: { available: false } },
+    packages: { windows: { url: "https://downloads.example.test/setup.exe", fileName: "setup.exe", size: 1024, sha256: "a".repeat(64), architectures: ["x86_64"] } },
+    status: "published"
+  };
+  const missing = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: { Origin: "https://lunar.example", Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(base)
+  }), env);
+  assert.equal(missing.status, 400);
+
+  const complete = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: { Origin: "https://lunar.example", Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...base, developer: "Lunar Test Team", graphics: { icon: "https://github.com/mazrouiradhwen12-art/lunar-apps/releases/download/v1/icon.png" } })
+  }), env);
+  assert.equal(complete.status, 200);
+  const result = await complete.json();
+  assert.equal(result.manifest.title, "Publish Metadata");
+  assert.equal(result.manifest.subtitle, "Short description required for the store.");
+});
+
+test("public catalog generates install guides from the real D1 file metadata", async () => {
+  const fileId = "11111111-1111-4111-8111-111111111111";
+  const manifest = {
+    id: "test-app", name: "Test App", developer: "Test Team", category: "Utility",
+    version: "1.0.0", shortDescription: "Catalog guide fixture.", status: "published",
+    compatibility: { windows: { available: false }, fedora: { available: true }, nobara: { available: true } },
+    packages: { windows: {}, rpm: { fileId, architectures: ["x86_64"] } }
+  };
+  const file = {
+    id: fileId, github_repository: "mazrouiradhwen12-art/lunar-apps", release_tag: "test-app-v1.0.0",
+    github_asset_id: 991, file_name: "test-app-1.0.0.rpm", content_type: "application/x-rpm",
+    file_kind: "package", platform: "rpm", size_bytes: 4096,
+    sha256: "b".repeat(64), app_id: "test-app", status: "active"
+  };
+  const env = createEnv({ catalogApps: [{ manifest_json: JSON.stringify(manifest) }], fileRows: [file] });
+  const response = await worker.fetch(new Request("https://lunar.example/api/catalog"), env);
+  assert.equal(response.status, 200);
+  const app = (await response.json()).apps[0];
+  assert.equal(app.title, "Test App");
+  assert.equal(app.subtitle, "Catalog guide fixture.");
+  assert.equal(app.packages.rpm.fileName, "test-app-1.0.0.rpm");
+  assert.match(app.guides.linuxGui.instructions, /test-app-1\.0\.0\.rpm/);
+  assert.deepEqual(app.guides.terminal.commands, ["sudo dnf install './test-app-1.0.0.rpm'"]);
+});
+
 test("file deletion is blocked while a package is linked to a published app", async () => {
   const manifest = { packages: { windows: {}, rpm: { assetId: 77 } } };
   const env = createEnv({
@@ -837,8 +981,10 @@ test("published catalog rejects Fedora/Nobara availability without an RPM even w
     name: "Linux Without RPM",
     version: "1.0.0",
     category: "Utility",
+    developer: "Test Team",
     shortDescription: "Manifest di prova.",
     description: "Test manifest",
+    graphics: { icon: "https://github.com/mazrouiradhwen12-art/lunar-apps/releases/download/test/icon.png" },
     status: "published",
     compatibility: {
       windows: { available: true },
@@ -875,7 +1021,9 @@ test("published catalog rejects Windows availability without an EXE even when an
   const manifest = {
     id: "windows-without-exe",
     name: "Windows Without EXE",
+    developer: "Test Team",
     shortDescription: "Windows package validation test.",
+    graphics: { icon: "https://github.com/mazrouiradhwen12-art/lunar-apps/releases/download/test/icon.png" },
     version: "1.0.0",
     category: "Utility",
     description: "Test manifest",

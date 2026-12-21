@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { lunarMetadata, releaseDownload } from "../src/release-proxy.js";
 
 const digest = "a".repeat(64);
@@ -49,7 +50,11 @@ function withFetch(handler) {
   return () => { globalThis.fetch = previous; };
 }
 
-const env = { GITHUB_READ_TOKEN: "test-only-read-token", APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps" };
+const env = {
+  GITHUB_READ_TOKEN: "test-read-" + randomUUID(),
+  APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps",
+  LUNAR_ENV: "production"
+};
 
 test("application release reads cannot cross the configured Lunar environment", async () => {
   for (const [LUNAR_ENV, APPS_REPOSITORY] of [
@@ -84,6 +89,23 @@ test("public GitHub release metadata is readable without a GitHub secret", async
     restoreFetch();
   }
 });
+test("staging read PAT is never sent to the public Lunar releases repository", async () => {
+  const restoreFetch = withFetch(async (input, init = {}) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, "/repos/mazrouiradhwen12-art/lunar-platform/releases/latest");
+    assert.equal(new Headers(init.headers).get("Authorization"), null);
+    return Response.json(latestRelease());
+  });
+  try {
+    const response = await lunarMetadata(new Request("https://lunar.example/api/downloads/lunar"), {
+      GITHUB_READ_TOKEN: "test-read-" + randomUUID(),
+      LUNAR_ENV: "staging",
+      APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps-staging"
+    });
+    assert.equal(response.status, 200);
+  } finally { restoreFetch(); }
+});
+
 test("release proxy never falls back to the legacy write token", async () => {
   const restoreFetch = withFetch(async (input, init = {}) => {
     assert.equal(new Headers(init.headers).get("Authorization"), null);
@@ -93,7 +115,7 @@ test("release proxy never falls back to the legacy write token", async () => {
   });
   try {
     const response = await lunarMetadata(new Request("https://lunar.example/api/downloads/lunar"), {
-      GITHUB_TOKEN: "legacy-write-token"
+      GITHUB_TOKEN: "test-write-" + randomUUID()
     });
     assert.equal(response.status, 200);
   } finally { restoreFetch(); }
@@ -125,7 +147,8 @@ test("release proxy resolves new package fileId references from lunar_files", as
     }
   };
   const testEnv = { ...env, DB: db };
-  const restoreFetch = withFetch(async input => {
+  const restoreFetch = withFetch(async (input, init = {}) => {
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer " + env.GITHUB_READ_TOKEN);
     const url = new URL(String(input));
     if (url.pathname.endsWith("/releases/tags/app-demo-v1.0.0")) return Response.json({
       tag_name: "app-demo-v1.0.0",
