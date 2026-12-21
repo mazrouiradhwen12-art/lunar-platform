@@ -142,7 +142,7 @@ test("website source keeps scripts and styles external and has responsive/reduce
   assert.match(css, /max-width:\s*380px/);
   assert.match(css, /:focus-visible/);
   assert.match(css, /min-height:\s*44px/);
-  assert.match(css, /button,input,select,textarea\\{min-height:44px\\}/);
-  assert.match(css, /admin-actions button,.release-assets button,.admin-tab,.mobile-menu\\{min-height:44px\\}/);
+  assert.ok(css.includes("button,input,select,textarea{min-height:44px}"));
+  assert.ok(css.includes("admin-actions button,.release-assets button,.admin-tab,.mobile-menu{min-height:44px}"));
 });
 
