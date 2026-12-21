@@ -108,5 +108,10 @@ test("website source keeps scripts and styles external and has responsive/reduce
   const css = await read("../website/styles.css");
   assert.match(css, /prefers-color-scheme:\s*dark/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
+  assert.match(css, /max-width:\s*980px/);
+  assert.match(css, /max-width:\s*700px/);
+  assert.match(css, /max-width:\s*380px/);
+  assert.match(css, /:focus-visible/);
+  assert.match(css, /min-height:\s*44px/);
 });
 
