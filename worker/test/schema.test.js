@@ -94,6 +94,11 @@ test("website Store restores catalog, details, platform choice and publication r
   const app = await read("../website/app.js");
   assert.match(html, /href="#store" data-route="store"/);
   assert.match(html, /id="page-store" data-page="store"/);
+  assert.match(html, /class="store-hero"/);
+  assert.match(html, /id="storeHeroApps"/);
+  assert.match(html, /id="storeCatalog"/);
+  assert.match(app, /function renderStoreHero\(\)/);
+  assert.match(app, /storeHeroExplore/);
   assert.match(html, /id="platformModal"/);
   assert.match(html, /id="detailModal"/);
   assert.match(app, /api\("\/catalog"/);
@@ -135,7 +140,8 @@ test("website source keeps scripts and styles external and has responsive/reduce
   assert.doesNotMatch(html, /<script\b(?![^>]*src=)[^>]*>/i);
   assert.doesNotMatch(html, /\sstyle\s*=/i);
   const css = await read("../website/styles.css");
-  assert.match(css, /prefers-color-scheme:\s*dark/);
+  assert.match(css, /color-scheme:\s*light/);
+  assert.doesNotMatch(css, /@media\s*\(prefers-color-scheme:\s*dark\)/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.match(css, /max-width:\s*980px/);
   assert.match(css, /max-width:\s*700px/);
