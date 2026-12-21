@@ -192,5 +192,7 @@
 @media(prefers-reduced-motion:reduce){.store-skeleton{animation:none;background:var(--surface-raised)}}
 
 /* Minimum touch target for all interactive controls, including compact admin actions. */
-button,input,select,textarea{min-height:44px}
+button,select,textarea,input:not([type=checkbox]):not([type=radio]){min-height:44px}
+input[type=checkbox],input[type=radio]{min-width:20px;min-height:20px;width:20px;height:20px}
+.check-label{min-height:44px}
 .admin-actions button,.release-assets button,.admin-tab,.mobile-menu{min-height:44px}
