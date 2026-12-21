@@ -46,9 +46,9 @@ Dopo il provisioning, controlla il diff e conserva il nuovo `database_id` in `wo
 
 Verifica nel tuo account GitHub che esista `mazrouiradhwen12-art/lunar-apps-staging` e che sia il repository destinato esclusivamente agli asset di prova. Il collegamento GitHub usato per questo audit non ha potuto verificarlo: un HTTP 404 può significare repository privato o non accessibile.
 
-Il token di scrittura staging deve avere permessi Contents di lettura/scrittura **solo** sul repository dei pacchetti staging. Non riutilizzare il token di produzione.
+Il PAT di scrittura staging deve avere Contents: Read and write **solo** sul repository `lunar-apps-staging`. Il PAT di lettura staging deve avere Contents: Read **solo** sullo stesso repository. Entrambi devono essere limitati a un singolo repository nella selezione GitHub Fine-grained PAT. Non riutilizzare token di produzione.
 
-Se il repository staging è privato, il Worker di download richiede anche `GITHUB_READ_TOKEN` con accesso di sola lettura a quel repository. Se il repository è pubblico, il token di lettura può essere omesso.
+`GITHUB_READ_TOKEN` è richiesto e deve avere Contents: Read sul solo repository `lunar-apps-staging`. Non concedere permessi su `lunar-platform`, `lunar-apps` o altri repository.
 
 ## 4. Configura i segreti sul Worker staging
 
