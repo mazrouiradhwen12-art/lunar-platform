@@ -42,7 +42,7 @@ test("desktop and website Store use the same visual palette, radii and spacing s
     ["Danger", "#B42332"],
     ["SurfaceRaised", "#F6F8FA"]
   ]) {
-    assert.match(tokens, new RegExp(name + " = \\"" + value + "\\\""));
+    assert.ok(tokens.includes(name + ' = "' + value + '"'), "Desktop token must match " + name);
     assert.ok(cssLower.includes(value.toLowerCase()), "Website palette must include " + name);
   }
   assert.match(tokens, /RadiusCard = 12/);
