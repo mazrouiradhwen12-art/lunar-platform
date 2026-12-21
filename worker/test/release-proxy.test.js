@@ -51,7 +51,7 @@ function withFetch(handler) {
 }
 
 const env = {
-  GITHUB_READ_TOKEN: "test-read-" + randomUUID(),
+  GITHUB_READ_TOKEN: randomUUID() + randomUUID(),
   APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps",
   LUNAR_ENV: "production"
 };
@@ -98,7 +98,7 @@ test("staging read PAT is never sent to the public Lunar releases repository", a
   });
   try {
     const response = await lunarMetadata(new Request("https://lunar.example/api/downloads/lunar"), {
-      GITHUB_READ_TOKEN: "test-read-" + randomUUID(),
+      GITHUB_READ_TOKEN: randomUUID() + randomUUID(),
       LUNAR_ENV: "staging",
       APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps-staging"
     });
@@ -115,7 +115,7 @@ test("release proxy never falls back to the legacy write token", async () => {
   });
   try {
     const response = await lunarMetadata(new Request("https://lunar.example/api/downloads/lunar"), {
-      GITHUB_TOKEN: "test-write-" + randomUUID()
+      GITHUB_TOKEN: randomUUID() + randomUUID()
     });
     assert.equal(response.status, 200);
   } finally { restoreFetch(); }

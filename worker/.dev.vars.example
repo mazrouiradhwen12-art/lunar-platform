@@ -1,8 +1,6 @@
-# Copy this file to .dev.vars for local development.
-# Use long random values. Never commit your real .dev.vars.
-ADMIN_TOKEN="replace-with-a-long-random-admin-token"
-SESSION_SECRET="replace-with-at-least-32-random-characters"
-# Required for admin uploads/deletions: Contents read/write on this environment's app repository only.
-# GITHUB_TOKEN="github-token-with-contents-read-write"
-# Required for private-repository downloads: Contents read-only on this environment's app repository.
-# GITHUB_READ_TOKEN="github-token-with-contents-read-only"
+# Local-only development variables. Copy this file to .dev.vars and fill values
+# interactively on your own machine. Never commit populated .dev.vars files.
+ADMIN_TOKEN=
+SESSION_SECRET=
+GITHUB_TOKEN=
+GITHUB_READ_TOKEN=

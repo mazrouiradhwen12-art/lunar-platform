@@ -148,9 +148,9 @@ class FakeD1 {
 function createEnv(options = {}) {
   return {
     DB: new FakeD1(options),
-    ADMIN_TOKEN: "test-admin-" + randomUUID(),
-    SESSION_SECRET: "test-session-" + randomUUID(),
-    GITHUB_READ_TOKEN: "test-read-" + randomUUID(),
+    ADMIN_TOKEN: randomUUID() + randomUUID(),
+    SESSION_SECRET: randomUUID() + randomUUID(),
+    GITHUB_READ_TOKEN: randomUUID() + randomUUID(),
     LUNAR_ENV: "production",
     APPS_REPOSITORY: "mazrouiradhwen12-art/lunar-apps"
   };
@@ -445,7 +445,7 @@ function appUploadEnv(envName = "production") {
   env.APPS_REPOSITORY = envName === "staging"
     ? "mazrouiradhwen12-art/lunar-apps-staging"
     : "mazrouiradhwen12-art/lunar-apps";
-  env.GITHUB_TOKEN = "github-write-token-for-test";
+  env.GITHUB_TOKEN = randomUUID() + randomUUID();
   return env;
 }
 function validRpmTestBytes(size = 128) {
@@ -965,7 +965,7 @@ test("file deletion is blocked while a package is linked to a published app", as
     fileRows: [{ id: "file-1", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 77, app_id: "demo-app", file_kind: "package" }],
     appRows: [{ id: "demo-app", status: "published", manifest_json: JSON.stringify(manifest) }]
   });
-  env.GITHUB_TOKEN = "github-write-token-for-test";
+  env.GITHUB_TOKEN = randomUUID() + randomUUID();
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
   let calls = 0;
@@ -985,7 +985,7 @@ test("file deletion is blocked when a published manifest references an asset wit
     fileRows: [{ id: "file-legacy", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 90, app_id: null, file_kind: "package" }],
     catalogApps: [{ manifest_json: JSON.stringify(manifest) }]
   });
-  env.GITHUB_TOKEN = "github-write-token-for-test";
+  env.GITHUB_TOKEN = randomUUID() + randomUUID();
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
   let calls = 0;
@@ -1005,7 +1005,7 @@ test("file deletion cannot cross from staging into the production GitHub reposit
   });
   env.LUNAR_ENV = "staging";
   env.APPS_REPOSITORY = "mazrouiradhwen12-art/lunar-apps-staging";
-  env.GITHUB_TOKEN = "github-staging-write-token-for-test";
+  env.GITHUB_TOKEN = randomUUID() + randomUUID();
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
   let calls = 0;
@@ -1023,7 +1023,7 @@ test("orphaned file deletion removes GitHub asset and D1 registry row", async ()
   const env = createEnv({
     fileRows: [{ id: "file-2", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 88, app_id: null }]
   });
-  env.GITHUB_TOKEN = "github-write-token-for-test";
+  env.GITHUB_TOKEN = randomUUID() + randomUUID();
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
   let deletedUrl = "";
@@ -1045,7 +1045,7 @@ test("GitHub deletion network failures mark the file for reconciliation", async 
   const env = createEnv({
     fileRows: [{ id: "file-3", github_repository: "mazrouiradhwen12-art/lunar-apps", github_asset_id: 99, app_id: null }]
   });
-  env.GITHUB_TOKEN = "github-write-token-for-test";
+  env.GITHUB_TOKEN = randomUUID() + randomUUID();
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error("network unavailable"); };

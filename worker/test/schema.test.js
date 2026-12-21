@@ -106,6 +106,16 @@ test("website Store restores catalog, details, platform choice and publication r
   assert.match(app, /Non disponibile per questo sistema/);
 });
 
+test("local development example contains only empty secret names, never placeholder credentials", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const example = await readFile(new URL("../.dev.vars.example", import.meta.url), "utf8");
+  for (const name of ["ADMIN_TOKEN", "SESSION_SECRET", "GITHUB_TOKEN", "GITHUB_READ_TOKEN"]) {
+    const line = example.split("\n").find(value => value.startsWith(name + "="));
+    assert.equal(line, name + "=", name + " must be present without an example value.");
+  }
+  assert.doesNotMatch(example, /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|token-with-|replace-with-/i);
+});
+
 test("website source keeps scripts and styles external and has responsive/reduced-motion tokens", async () => {
   const html = await read("../website/index.html");
   assert.equal((html.match(/<script\b[^>]*src=/gi) || []).length, 1);
