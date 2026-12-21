@@ -5,6 +5,24 @@ const encoder = new TextEncoder();
 const COOKIE = "lunar_admin";
 const SESSION_SECONDS = 8 * 60 * 60;
 const MAX_MANIFEST_BYTES = 160_000;
+const SECURITY_HEADERS = Object.freeze({
+  "Content-Security-Policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; media-src 'self'",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-origin"
+});
+function withSecurityHeaders(response) {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -170,8 +188,8 @@ function normalizeManifest(input, id) {
     developer: safeText(m.developer, 120),
     category: safeText(m.category, 70),
     version: safeText(m.version, 50),
-    title: safeText(m.title, 160),
-    subtitle: safeText(m.subtitle, 180),
+    title: safeText(m.title, 160) || safeText(m.name, 120),
+    subtitle: safeText(m.subtitle, 180) || safeText(m.shortDescription, 500),
     shortDescription: safeText(m.shortDescription, 500),
     description: safeText(m.description, 8000),
     features: safeArray(m.features, 30).map(v => safeText(v, 300)),
@@ -204,6 +222,7 @@ function normalizeManifest(input, id) {
 }
 function isSafeManifest(m) {
   if (!m.name || !isSemver(m.version) || !APP_CATEGORIES.has(m.category) || !m.shortDescription) return false;
+  if (m.status === "published" && (!m.developer || !m.graphics.icon)) return false;
   const architectureLists = [
     m.packages.windows.architectures, m.packages.rpm.architectures,
     m.compatibility.windows.architectures, m.compatibility.fedora.architectures,
@@ -360,14 +379,36 @@ function workerizeManifest(raw, origin, fileMap = new Map(), appsRepository = ""
         if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/.test(tag) || !validFileName(name) || !isRaster(name)) return "";
         return origin + "/media/" + encodeURIComponent(tag) + "/" + encodeURIComponent(name);
       }
-      const externalName = decodeURIComponent(u.pathname.split("/").pop() || "");
-      if (!validFileName(externalName) || !isRaster(externalName)) return "";
-      return u.href;
+      // Third-party images are not exposed directly: all site imagery must
+      // resolve through this Worker so the CSP can stay img-src 'self'.
+      return "";
     } catch { return ""; }
   };
+  app.title = safeText(app.title, 160) || safeText(app.name, 120);
+  app.subtitle = safeText(app.subtitle, 180) || safeText(app.shortDescription, 500);
   app.graphics = app.graphics || {};
   for (const key of ["icon", "banner", "cover"]) app.graphics[key] = media(app.graphics[key]);
   app.graphics.screenshots = (app.graphics.screenshots || []).map(media).filter(Boolean);
+
+  app.guides = app.guides || {};
+  app.guides.windows = app.guides.windows || {};
+  app.guides.wine = app.guides.wine || {};
+  app.guides.linuxGui = app.guides.linuxGui || {};
+  app.guides.terminal = app.guides.terminal || { commands: [] };
+  const windowsPackage = app.packages.windows || {};
+  const rpmPackage = app.packages.rpm || {};
+  if (!app.guides.windows.instructions && windowsPackage.fileName) {
+    app.guides.windows.instructions = "Scarica " + windowsPackage.fileName + " (versione " + (windowsPackage.version || app.version) + ") e avvialo. Se Windows mostra Microsoft Defender SmartScreen, verifica la provenienza della release Lunar e controlla il checksum SHA-256 prima di scegliere Esegui.";
+  }
+  if (!app.guides.wine.instructions && windowsPackage.fileName) {
+    app.guides.wine.instructions = "Su Fedora/Nobara installa prima Wine dai repository della distribuzione. Scarica " + windowsPackage.fileName + " e avvialo tramite Wine. La compatibilità dipende dall'applicazione.";
+  }
+  if (!app.guides.linuxGui.instructions && rpmPackage.fileName) {
+    app.guides.linuxGui.instructions = "Scarica " + rpmPackage.fileName + " (versione " + (rpmPackage.version || app.version) + "), aprilo con il gestore software Fedora/Nobara e conferma l'installazione.";
+  }
+  if ((!Array.isArray(app.guides.terminal.commands) || !app.guides.terminal.commands.length) && rpmPackage.fileName) {
+    app.guides.terminal.commands = ["sudo dnf install './" + rpmPackage.fileName + "'"];
+  }
   return app;
 }
 
@@ -392,6 +433,27 @@ async function packageFileIsActive(env, appId, platform, fileId) {
     "SELECT id FROM lunar_files WHERE id=? AND app_id=? AND platform=? AND file_kind='package' AND status='active' AND github_repository=?"
   ).bind(fileId, appId, platform, repository).first();
   return Boolean(row);
+}
+async function packageReferenceStatements(env, appId, manifest, platformOnly = "") {
+  const statements = [
+    platformOnly
+      ? env.DB.prepare("DELETE FROM lunar_app_package_files WHERE app_id=? AND platform=?").bind(appId, platformOnly)
+      : env.DB.prepare("DELETE FROM lunar_app_package_files WHERE app_id=?").bind(appId)
+  ];
+  const entries = [
+    ["windows", manifest.packages?.windows?.fileId],
+    ["rpm", manifest.packages?.rpm?.fileId]
+  ].filter(([platform, fileId]) => fileId && (!platformOnly || platform === platformOnly));
+  for (const [platform, fileId] of entries) {
+    if (!await packageFileIsActive(env, appId, platform, fileId)) {
+      throw new Error("Il riferimento fileId non è attivo, non appartiene all'applicazione o non è compatibile con l'ambiente.");
+    }
+    statements.push(
+      env.DB.prepare("INSERT INTO lunar_app_package_files (app_id, file_id, platform) VALUES (?, ?, ?)")
+        .bind(appId, fileId, platform)
+    );
+  }
+  return statements;
 }
 async function platformAvailabilityError(manifest, env, appId) {
   if (manifest.compatibility.windows.available) {
@@ -748,11 +810,9 @@ async function uploadPackage(request, env) {
   }
   const fileId = crypto.randomUUID();
   try {
-    await env.DB.prepare("INSERT INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status) VALUES (?, ?, ?, ?, ?, ?, 'package', ?, ?, ?, ?, 'active')")
-      .bind(fileId, repository, tag, Number(asset.id), fileName, isExe ? "application/vnd.microsoft.portable-executable" : "application/x-rpm", platform, assetSize, actualSha, appId).run();
     const previousPackageFiles = await env.DB.prepare(
-      "SELECT id FROM lunar_files WHERE app_id=? AND platform=? AND file_kind='package' AND status='active' AND id<>?"
-    ).bind(appId, platform, fileId).all();
+      "SELECT id FROM lunar_files WHERE app_id=? AND platform=? AND file_kind='package' AND status='active'"
+    ).bind(appId, platform).all();
     manifest.packages ||= {};
     const previousPackage = manifest.packages[platform] || {};
     manifest.packages[platform] = {
@@ -760,19 +820,22 @@ async function uploadPackage(request, env) {
       architectures: normalizeArchitectures(previousPackage.architectures)
     };
     manifest.updatedAt = new Date().toISOString();
-    await env.DB.prepare("UPDATE lunar_apps_v2 SET manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
-      .bind(JSON.stringify(manifest), appId).run();
-    for (const previous of previousPackageFiles.results || []) {
-      await env.DB.prepare("UPDATE lunar_files SET status='orphaned', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='active'")
-        .bind(previous.id).run().catch(() => {});
-    }
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO lunar_files (id, github_repository, release_tag, github_asset_id, file_name, content_type, file_kind, platform, size_bytes, sha256, app_id, status) VALUES (?, ?, ?, ?, ?, ?, 'package', ?, ?, ?, ?, 'active')")
+        .bind(fileId, repository, tag, Number(asset.id), fileName, isExe ? "application/vnd.microsoft.portable-executable" : "application/x-rpm", platform, assetSize, actualSha, appId),
+      env.DB.prepare("UPDATE lunar_apps_v2 SET manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(JSON.stringify(manifest), appId),
+      env.DB.prepare("DELETE FROM lunar_app_package_files WHERE app_id=? AND platform=?").bind(appId, platform),
+      env.DB.prepare("INSERT INTO lunar_app_package_files (app_id, file_id, platform) VALUES (?, ?, ?)").bind(appId, fileId, platform),
+      ...(previousPackageFiles.results || []).map(previous =>
+        env.DB.prepare("UPDATE lunar_files SET status='orphaned', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='active'").bind(previous.id)
+      )
+    ]);
   } catch (error) {
     let removed = false;
     try { removed = await cleanup(); } catch {}
     if (!removed) {
       try { await recordReconciliation("Scrittura D1 fallita dopo upload GitHub: " + String(error.message || error).slice(0, 300)); } catch {}
-    } else {
-      try { await env.DB.prepare("DELETE FROM lunar_files WHERE id = ?").bind(fileId).run(); } catch {}
     }
     return json({ error: removed
       ? "D1 non ha salvato il pacchetto: asset rimosso da GitHub."
@@ -848,15 +911,18 @@ async function handleApi(request, env) {
     return json({ authenticated: true }, 200, { "set-cookie": cookieHeader(session, SESSION_SECONDS) });
   }
   if (path === "/api/admin/session" && request.method === "DELETE") {
+    if (!await requireAdmin(request, env)) {
+      return json({ error: "Sessione scaduta. Accedi di nuovo." }, 401);
+    }
     if (!sameOrigin(request)) return json({ error: "Origine non valida." }, 403);
     return json({ authenticated: false }, 200, { "set-cookie": cookieHeader("", 0) });
   }
   if (path.startsWith("/api/admin/")) {
-    if (!["GET", "HEAD"].includes(request.method) && !sameOrigin(request)) {
-      return json({ error: "Origine non valida." }, 403);
-    }
     if (!await requireAdmin(request, env)) {
       return json({ error: "Sessione scaduta. Accedi di nuovo." }, 401);
+    }
+    if (!["GET", "HEAD"].includes(request.method) && !sameOrigin(request)) {
+      return json({ error: "Origine non valida." }, 403);
     }
   }
   if (path === "/api/admin/apps" && request.method === "GET") {
@@ -872,8 +938,8 @@ async function handleApi(request, env) {
     let body;
     try { body = await parseBody(request); } catch (error) { return json({ error: String(error.message || "JSON non valido.") }, 400); }
     const id = slug(body.id || body.name);
-    if (!id || !body.name || !body.version || !body.category || !body.description) {
-      return json({ error: "Nome, versione, categoria e descrizione sono obbligatori." }, 400);
+    if (!id || !body.name || !body.version || !body.category || !body.shortDescription) {
+      return json({ error: "Nome, versione, categoria e descrizione breve sono obbligatori." }, 400);
     }
     const manifest = normalizeManifest(body, id);
     if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
@@ -893,8 +959,14 @@ async function handleApi(request, env) {
       return json({ error: "Esiste già un'applicazione con questo identificativo. Apri la scheda esistente e usa Modifica." }, 409);
     }
     const encoded = JSON.stringify(manifest);
-    await env.DB.prepare("INSERT INTO lunar_apps_v2 (id, name, category, version, status, manifest_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-      .bind(id, manifest.name, manifest.category, manifest.version, manifest.status, encoded).run();
+    let references;
+    try { references = await packageReferenceStatements(env, id, manifest); }
+    catch (error) { return json({ error: error.message }, 400); }
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO lunar_apps_v2 (id, name, category, version, status, manifest_json, created_at, updated_at)")
+        .bind(id, manifest.name, manifest.category, manifest.version, manifest.status, encoded),
+      ...references
+    ]);
     return json({ ok: true, id, manifest });
   }
   const appMatch = path.match(/^\/api\/admin\/apps\/([a-z0-9-]+)$/);
@@ -905,7 +977,7 @@ async function handleApi(request, env) {
     const exists = await env.DB.prepare("SELECT id FROM lunar_apps_v2 WHERE id = ?").bind(id).first();
     if (!exists) return json({ error: "Applicazione non trovata." }, 404);
     const manifest = normalizeManifest(body, id);
-    if (!manifest.name || !manifest.version || !manifest.category || !manifest.description) return json({ error: "Completa nome, versione, categoria e descrizione." }, 400);
+    if (!manifest.name || !manifest.version || !manifest.category || !manifest.shortDescription) return json({ error: "Completa nome, versione, categoria e descrizione breve." }, 400);
     if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
     if (manifest.status === "published") {
       const availabilityError = await platformAvailabilityError(manifest, env, id);
@@ -918,8 +990,14 @@ async function handleApi(request, env) {
         return json({ error: "Per pubblicare serve almeno un pacchetto caricato nell'archivio Lunar e associato a una piattaforma disponibile." }, 400);
       }
     }
-    await env.DB.prepare("UPDATE lunar_apps_v2 SET name=?, category=?, version=?, status=?, manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
-      .bind(manifest.name, manifest.category, manifest.version, manifest.status, JSON.stringify(manifest), id).run();
+    let references;
+    try { references = await packageReferenceStatements(env, id, manifest); }
+    catch (error) { return json({ error: error.message }, 400); }
+    await env.DB.batch([
+      env.DB.prepare("UPDATE lunar_apps_v2 SET name=?, category=?, version=?, status=?, manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(manifest.name, manifest.category, manifest.version, manifest.status, JSON.stringify(manifest), id),
+      ...references
+    ]);
     return json({ ok: true, id, manifest });
   }
   if (appMatch && request.method === "DELETE") {
@@ -928,7 +1006,10 @@ async function handleApi(request, env) {
     const manifest = JSON.parse(row.manifest_json);
     manifest.status = "archived";
     manifest.updatedAt = new Date().toISOString();
-    await env.DB.prepare("UPDATE lunar_apps_v2 SET status='archived', manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(manifest), appMatch[1]).run();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE lunar_apps_v2 SET status='archived', manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(manifest), appMatch[1]),
+      env.DB.prepare("DELETE FROM lunar_app_package_files WHERE app_id=?").bind(appMatch[1])
+    ]);
     return json({ ok: true, archived: appMatch[1] });
   }
   if (path === "/api/admin/files" && request.method === "GET") {
@@ -952,6 +1033,15 @@ async function handleApi(request, env) {
       return json({ error: "ID asset GitHub non valido: eliminazione bloccata." }, 409);
     }
     if (row.file_kind !== "image") {
+      let linkedReference;
+      try {
+        linkedReference = await env.DB.prepare("SELECT app_id FROM lunar_app_package_files WHERE file_id=?").bind(row.id).first();
+      } catch {
+        return json({ error: "Riferimenti pacchetto non verificabili. Eliminazione bloccata per sicurezza." }, 503);
+      }
+      if (linkedReference) {
+        return json({ error: "File collegato a un'applicazione. Scollega o archivia prima l'app." }, 409);
+      }
       let publishedApps;
       try {
         publishedApps = await env.DB.prepare(
@@ -971,7 +1061,8 @@ async function handleApi(request, env) {
           return json({ error: "Un manifest pubblicato non è leggibile. Eliminazione bloccata per sicurezza." }, 503);
         }
         const linked = [manifest.packages?.windows, manifest.packages?.rpm]
-          .some(pkg => Number(pkg?.assetId) === assetId);
+          .some(pkg => String(pkg?.fileId || "") === String(row.id)
+            || Number(pkg?.assetId) === assetId);
         if (linked) {
           return json({ error: "File collegato a un'app pubblicata. Scollega o sostituisci prima il pacchetto." }, 409);
         }
@@ -1168,9 +1259,9 @@ async function handleApi(request, env) {
     try { repo = appRepositoryForUpload(env); }
     catch (error) { return json({ error: error.message }, 503); }
     const headers = { "Accept": "application/vnd.github+json", "User-Agent": "Lunar-Admin", "X-GitHub-Api-Version": "2022-11-28" };
-    // Admin already requires the write token for uploads; it is a safe server-side
-    // fallback when a separate read token is not configured for this private repo.
-    const readToken = env.GITHUB_READ_TOKEN || env.GITHUB_TOKEN;
+    // Read and write credentials stay separate. Never use GITHUB_TOKEN as a
+    // fallback for release listing, which is a read-only operation.
+    const readToken = env.GITHUB_READ_TOKEN;
     if (readToken) headers.Authorization = "Bearer " + readToken;
     let response;
     try {
@@ -1198,15 +1289,18 @@ async function handleApi(request, env) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    let response;
     if (url.pathname.startsWith("/api/")) {
-      try { return await handleApi(request, env); }
-      catch { return json({ error: "Errore interno del servizio." }, 500); }
+      try { response = await handleApi(request, env); }
+      catch { response = json({ error: "Errore interno del servizio." }, 500); }
+    } else if (url.pathname.startsWith("/download/") || url.pathname.startsWith("/media/")) {
+      try { response = await releaseDownload(request, env, ctx); }
+      catch (error) { response = json({ error: error.message || "Download non disponibile." }, error.status || 502); }
+    } else if (env.ASSETS) {
+      response = await env.ASSETS.fetch(request);
+    } else {
+      response = new Response("Lunar assets non configurati.", { status: 503 });
     }
-    if (url.pathname.startsWith("/download/") || url.pathname.startsWith("/media/")) {
-      try { return await releaseDownload(request, env, ctx); }
-      catch (error) { return json({ error: error.message || "Download non disponibile." }, error.status || 502); }
-    }
-    if (env.ASSETS) return env.ASSETS.fetch(request);
-    return new Response("Lunar assets non configurati.", { status: 503 });
+    return withSecurityHeaders(response);
   }
 };

@@ -29,16 +29,26 @@ const RELEASE_HOSTS = new Set([
   "github-production-release-asset-2e65be.s3.amazonaws.com"
 ]);
 
-function githubHeaders(env, accept = "application/vnd.github+json") {
+function githubHeaders(env, accept = "application/vnd.github+json", repository = DEFAULT_REPOSITORY) {
   const headers = new Headers({
     Accept: accept,
     "User-Agent": "Lunar-Worker",
     "X-GitHub-Api-Version": "2022-11-28"
   });
-  const token = env.GITHUB_READ_TOKEN;
-  // The Lunar repository is public; unauthenticated reads work without storing a read token.
-  // A server-side token may be supplied for a higher GitHub API rate limit.
-  if (token) headers.set("Authorization", "Bearer " + token);
+  const environment = String(env.LUNAR_ENV || "production");
+  const expectedAppsRepository = environment === "staging"
+    ? "mazrouiradhwen12-art/lunar-apps-staging"
+    : environment === "production"
+      ? "mazrouiradhwen12-art/lunar-apps"
+      : "";
+  const tokenIsScopedToThisRepository = Boolean(expectedAppsRepository)
+    && String(env.APPS_REPOSITORY || "") === expectedAppsRepository
+    && repository === expectedAppsRepository;
+  // The read PAT is sent only to the configured app repository. Public
+  // lunar-platform release metadata is always read without this credential.
+  if (tokenIsScopedToThisRepository && env.GITHUB_READ_TOKEN) {
+    headers.set("Authorization", "Bearer " + env.GITHUB_READ_TOKEN);
+  }
   return headers;
 }
 
@@ -50,7 +60,7 @@ async function githubJson(env, endpoint, repository = repositoryFor(env)) {
     if (cached) return cached.json();
   }
 
-  const response = await fetch(apiFor(repository) + "/" + endpoint, { headers: githubHeaders(env) });
+  const response = await fetch(apiFor(repository) + "/" + endpoint, { headers: githubHeaders(env, "application/vnd.github+json", repository) });
   if (!response.ok) {
     const limited = response.status === 403 || response.status === 429;
     const message = limited
@@ -134,7 +144,7 @@ async function fetchGitHubAsset(env, asset, request, repository) {
   const method = request.method === "HEAD" ? "HEAD" : "GET";
   const range = request.headers.get("Range");
 
-  let headers = githubHeaders(env, "application/octet-stream");
+  let headers = githubHeaders(env, "application/octet-stream", repository);
   if (range) headers.set("Range", range);
 
   let response = await fetch(url, { method, headers, redirect: "manual" });
