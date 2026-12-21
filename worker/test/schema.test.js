@@ -119,7 +119,7 @@ test("local development example contains only empty secret names, never placehol
 });
 
 test("published metadata guard is applied once on create and shared by create/update validation", async () => {
-  const source = await read("../src/index.js");
+  const source = await read("src/index.js");
   assert.match(source, /if \(m\.status === "published" && \(!m\.developer \|\| !m\.graphics\.icon\)\) return false;/);
   assert.equal((source.match(/if \(manifest\.status === "published" && \(!manifest\.developer \|\| !manifest\.graphics\.icon\)\)/g) || []).length, 1);
 });

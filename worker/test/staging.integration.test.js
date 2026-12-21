@@ -135,7 +135,7 @@ test("LIVE staging admin: login, GitHub read, manifest-to-D1 relations and in-us
 
   const icon = new URL(app.graphics?.icon || "");
   assert.equal(icon.origin, origin);
-  assert.match(icon.pathname, /^\\/media\\//);
+  assert.ok(icon.pathname.startsWith("/media/"), "Icon must use the Worker media proxy.");
   const mediaParts = icon.pathname.split("/").filter(Boolean);
   const imageFile = filesData.files?.find(file =>
     file.file_kind === "image" && file.status === "active"
