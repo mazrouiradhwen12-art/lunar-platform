@@ -11,14 +11,14 @@ Questo runbook prepara un ambiente di prova separato dalla produzione. **Non ese
 | Repository pacchetti | `mazrouiradhwen12-art/lunar-apps` | `mazrouiradhwen12-art/lunar-apps-staging` |
 | `LUNAR_ENV` | `production` | `staging` |
 
-Il Worker rifiuta l'associazione di un repository pacchetti che non corrisponde all'ambiente dichiarato. Il file di configurazione staging contiene intenzionalmente un segnaposto per il database ID: il valore reale è assegnato durante il provisioning.
+Il Worker rifiuta l'associazione di un repository pacchetti che non corrisponde all'ambiente dichiarato. Il PAT read è trasmesso esclusivamente al repository pacchetti corrispondente a LUNAR_ENV; il repository pubblico lunar-platform viene sempre letto senza quel token. Il file worker/wrangler.staging.jsonc contiene il database ID dello staging; lo script di provisioning lo verifica o lo scrive quando crea il database per la prima volta.
 
 ## 1. Verifica account Cloudflare
 
 Dalla cartella `worker/` del ramo aggiornato:
 
 ```bash
-npx wrangler whoami
+NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler whoami
 ```
 
 Deve mostrare l'account Cloudflare corretto. Se Wrangler non è autenticato, esegui `npx wrangler login` e ripeti il controllo.
@@ -28,7 +28,7 @@ Deve mostrare l'account Cloudflare corretto. Se Wrangler non è autenticato, ese
 Da `worker/`:
 
 ```bash
-bash prepare-staging-d1.sh
+NODE_OPTIONS="--dns-result-order=ipv4first" bash prepare-staging-d1.sh
 ```
 
 Lo script:
@@ -55,30 +55,39 @@ Se il repository staging è privato, il Worker di download richiede anche `GITHU
 Esegui questi comandi sempre da `worker/`. Wrangler ti chiederà il valore in modo interattivo; inseriscilo nel prompt Cloudflare, mai nel repository o in chat.
 
 ```bash
-npx wrangler --config wrangler.staging.jsonc secret put ADMIN_TOKEN
-npx wrangler --config wrangler.staging.jsonc secret put SESSION_SECRET
-npx wrangler --config wrangler.staging.jsonc secret put GITHUB_TOKEN
+NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler --config wrangler.staging.jsonc secret put ADMIN_TOKEN
+NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler --config wrangler.staging.jsonc secret put SESSION_SECRET
+NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler --config wrangler.staging.jsonc secret put GITHUB_TOKEN
 ```
 
 Requisiti:
 - `ADMIN_TOKEN`: valore amministrativo nuovo, non quello di produzione e lungo almeno 32 caratteri;
 - `SESSION_SECRET`: segreto casuale nuovo, distinto da `ADMIN_TOKEN`, lungo almeno 32 caratteri;
 - `GITHUB_TOKEN`: token GitHub con Contents read/write sul solo repository `lunar-apps-staging`. È necessario per creare release, caricare asset e gestire le eliminazioni.
-- `GITHUB_READ_TOKEN`: token GitHub con Contents read-only sul solo repository `lunar-apps-staging`. È necessario per il proxy download perché il repository è privato. Il pannello admin usa `GITHUB_READ_TOKEN` oppure, se manca, il token write già presente; il proxy download usa esclusivamente il token read.
+- `GITHUB_READ_TOKEN`: token GitHub con Contents read-only sul solo repository `lunar-apps-staging`. È necessario per il proxy download perché il repository è privato. Il pannello admin e il proxy download usano GITHUB_READ_TOKEN per le sole letture del repository pacchetti. GITHUB_TOKEN è riservato agli upload e alle eliminazioni. Il Worker non invia il PAT read al repository pubblico lunar-platform e non usa mai il token write come fallback di lettura.
 
 ```bash
-npx wrangler --config wrangler.staging.jsonc secret put GITHUB_READ_TOKEN
+NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler --config wrangler.staging.jsonc secret put GITHUB_READ_TOKEN
 ```
 
 Non copiare i segreti della produzione nello staging. I segreti sono associati al Worker selezionato dalla configurazione staging.
+
+
+Prima del deploy puoi verificare soltanto i nomi dei segreti registrati (Wrangler non mostra i loro valori):
+
+```bash
+NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler --config wrangler.staging.jsonc secret list
+```
+
+L'elenco deve contenere ADMIN_TOKEN, SESSION_SECRET, GITHUB_TOKEN e GITHUB_READ_TOKEN. Se manca un nome, aggiungilo con il corrispondente comando secret put; non stampare o condividere i valori.
 
 ## 5. Applica schema e distribuisci solo staging
 
 Dopo aver verificato il database ID e configurato i segreti:
 
 ```bash
-npm run db:apply:staging
-npm run deploy:staging
+NODE_OPTIONS="--dns-result-order=ipv4first" npm run db:apply:staging
+NODE_OPTIONS="--dns-result-order=ipv4first" npm run deploy:staging
 ```
 
 Entrambi gli script nel `package.json` puntano a `wrangler.staging.jsonc`. Il secondo distribuisce il Worker `lunar-staging`, non `quiet-pine-4913`. Leggi l'URL `workers.dev` restituito dal deploy: il sottodominio dipende dall'account Cloudflare e non va indovinato.

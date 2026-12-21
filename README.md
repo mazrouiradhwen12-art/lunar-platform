@@ -1,6 +1,6 @@
 # Lunar Platform — desktop Store e sito di gestione
 
-Lunar è un Software Center desktop nativo. Il client Avalonia consulta il catalogo pubblicato nel Worker/D1, mostra le applicazioni installabili e scarica i pacchetti tramite il proxy del Worker. Il sito contiene presentazione, download, guide e pannello amministrativo; non è la schermata Store del client desktop.
+Lunar comprende un Software Center desktop nativo e uno Store pubblico sul sito. Entrambi leggono il catalogo pubblicato nel Worker/D1; schede, metadati e pacchetti sono condivisi e i download passano dal proxy Worker con verifica SHA-256.
 
 ## Stato del repository
 
@@ -23,7 +23,7 @@ Il setup Windows `Lunar-Setup.exe` installa l'app desktop reale, riutilizza la c
 
 La pipeline ora verifica anche l'avvio grafico reale: il client Linux viene installato in Fedora 44 e avviato sotto Xvfb; il test fallisce se il processo termina durante l'inizializzazione. Su Windows viene avviato il client installato e deve restare attivo almeno 10 secondi, oltre ai test di primo install, aggiornamento in-place, conservazione dei dati utente e disinstallazione. La release 2.0.2 comprende anche il controllo architettura CPU senza combinare erroneamente i vincoli del pacchetto con quelli della piattaforma.
 
-**Distribuzione:** il sito legge gli asset dell'ultima release stabile GitHub. Finché non esiste la release `v2.0.0` con entrambi gli asset, il pulsante RPM sul sito resta correttamente non disponibile. La creazione del tag avvia il job di pubblicazione; non è necessario cambiare a mano il link statico nel sito.
+**Distribuzione:** il sito legge gli asset dell'ultima release stabile GitHub. I pulsanti EXE/RPM restano disattivati se l'ultima release non espone asset e digest SHA-256 validi.
 
 ## Componenti
 
@@ -34,7 +34,7 @@ La pipeline ora verifica anche l'avvio grafico reale: il client Linux viene inst
 - `website/`: pagine pubbliche e pannello amministrativo.
 - `.github/workflows/build-desktop.yml`: controlli, test Worker, dry-run Worker e build Windows/RPM. La pubblicazione della release è separata e si attiva solo sui tag `v*`.
 
-Le route pubbliche del sito sono Home, Presentazione, Download, Installazione e Supporto. Il catalogo software installabile è nell'app desktop. Il pannello amministrativo è raggiungibile da `/?admin`; il percorso non sostituisce l'autenticazione del Worker.
+Le route pubbliche del sito sono Home, Presentazione, Store, Download, Installazione e Supporto. Lo Store web e quello desktop leggono lo stesso endpoint /api/catalog. Il pannello amministrativo è raggiungibile da `/?admin`; il percorso non sostituisce l'autenticazione del Worker.
 
 La preparazione, la separazione delle risorse e i test live dell'ambiente Cloudflare isolato sono documentati in [`worker/STAGING.md`](worker/STAGING.md). Lo script `worker/prepare-staging-d1.sh` prepara soltanto il D1 staging e aggiorna la relativa configurazione locale: non esegue migrazioni né deploy.
 
