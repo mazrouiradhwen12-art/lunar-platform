@@ -128,11 +128,15 @@ jobs:
           assert.match(desktop, /IsWorkerPackageUrl\(finalUri\.ToString\(\), routePlatform, package\.Sha256\)/);
           assert.match(main, /IsWorkerPackageUrl\(package\.Url, "windows", package\.Sha256\)/);
           assert.match(main, /IsWorkerPackageUrl\(rpm\.Url, "rpm", rpm\.Sha256\)/);
-          assert.ok(!website.includes("function safePackageUrl"), "Public website must not retain removed Store package-card code");
-          assert.ok(!website.includes("renderStore") && !website.includes("openPlatformModal"), "Public Store rendering code must remain removed");
+          assert.ok(website.includes("function safePackageUrl(pkg, platform)"), "The restored Store must validate package URLs");
+          assert.ok(website.includes("function safeStoreImageUrl(value)"), "The restored Store must validate media URLs");
+          assert.ok(website.includes('segments[0] !== "download"') && website.includes('segments[1] !== "apps"'), "Website downloads must use the exact Worker package route");
+          assert.ok(website.includes('url.search !== "?sha256=" + sha256'), "Website downloads must include the validated SHA-256 digest");
+          assert.ok(website.includes('url.pathname.startsWith("/media/")'), "Website images must use the Worker media route");
+          assert.ok(website.includes("renderStore") && website.includes("openPlatformModal"), "The restored public Store renderer and platform selector are required");
           const html = fs.readFileSync("website/index.html", "utf8");
-          assert.ok(!html.includes('id="platformModal"') && !html.includes('id="detailModal"'), "Public Store modals must remain removed");
-          console.log("Desktop package links remain Worker-only; public Store UI and client code are absent");
+          assert.ok(html.includes('id="platformModal"') && html.includes('id="detailModal"'), "Public Store detail and platform dialogs are required");
+          console.log("Desktop and website package links are constrained to the official Worker proxy; public Store restored");
           NODE
       - name: Verify Avalonia self-update uses only the Worker
         run: |
