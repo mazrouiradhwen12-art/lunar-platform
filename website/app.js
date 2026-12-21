@@ -957,6 +957,9 @@
     refreshPalettePreview();
     switchAdminTab("editor");
   }
+  function applyAppPalette(element, app) {
+    if (element) element.dataset.palette = validPalette(app?.graphics?.palette);
+  }
   function validPalette(value) {
     const allowed = ["lunar", "ocean", "forest", "sunset", "violet", "graphite", "rose", "amber"];
     return allowed.includes(value) ? value : "lunar";

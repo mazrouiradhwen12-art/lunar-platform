@@ -98,6 +98,8 @@ test("website Store restores catalog, details, platform choice and publication r
   assert.match(html, /id="detailModal"/);
   assert.match(app, /api\("\/catalog"/);
   assert.match(app, /function renderStore\(\)/);
+  assert.match(app, /function applyAppPalette\(element, app\)/);
+  assert.match(app, /function validPalette\(value\)/);
   assert.match(app, /function openDetails\(app\)/);
   assert.match(app, /async function loadCatalog\(force = false\)/);
   assert.match(app, /manifest\.status === "published"/);
