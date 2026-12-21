@@ -7,8 +7,8 @@
   <meta name="description" content="Lunar è un Software Center per Windows, Fedora e Nobara. Scopri, installa e aggiorna le tue applicazioni da un unico posto.">
   <title>Lunar — Il tuo software, in un solo posto</title>
   <link rel="icon" href="/assets/lunar-mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=5">
-  <script src="/app.js?v=5" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=6">
+  <script src="/app.js?v=6" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Salta al contenuto</a>
@@ -20,6 +20,7 @@
       <nav class="main-nav" aria-label="Navigazione principale">
         <a href="#home" data-route="home">Home</a>
         <a href="#presentazione" data-route="presentazione">Presentazione</a>
+        <a href="#store" data-route="store">Store</a>
         <a href="#download" data-route="download">Download</a>
         <a href="#installazione" data-route="installazione">Installazione</a>
         <a href="#supporto" data-route="supporto">Supporto</a>
@@ -28,7 +29,7 @@
       <button class="mobile-menu" id="mobileMenu" aria-label="Apri navigazione" aria-expanded="false">☰</button>
     </div>
     <div class="mobile-nav" id="mobileNav" hidden>
-      <a href="#home">Home</a><a href="#presentazione">Presentazione</a><a href="#download">Download</a><a href="#installazione">Installazione</a><a href="#supporto">Supporto</a>
+      <a href="#home">Home</a><a href="#presentazione">Presentazione</a><a href="#store">Store</a><a href="#download">Download</a><a href="#installazione">Installazione</a><a href="#supporto">Supporto</a>
     </div>
   </header>
 
@@ -76,6 +77,15 @@
       <div class="container page-hero"><p class="eyebrow">PRESENTAZIONE</p><h1>Un Software Center<br><span>pensato per il desktop.</span></h1><p>Un'applicazione autonoma, con una propria finestra e le funzioni essenziali per scoprire e gestire software.</p></div>
       <section class="section section-white"><div class="container"><div class="section-heading"><div><p class="eyebrow">COME È ORGANIZZATO</p><h2>Le cose importanti,<br>facili da trovare.</h2></div><p>La navigazione di Lunar separa la scoperta delle applicazioni dalla gestione di quelle già installate.</p></div><div class="feature-grid feature-grid-4"><article class="feature-card"><span class="feature-number">01</span><h3>Home e Store</h3><p>Applicazioni in evidenza, ricerca e categorie.</p></article><article class="feature-card"><span class="feature-number">02</span><h3>La mia libreria</h3><p>Elenco delle applicazioni installate e riconosciute.</p></article><article class="feature-card"><span class="feature-number">03</span><h3>Download e update</h3><p>Avanzamento, cronologia e aggiornamenti disponibili.</p></article><article class="feature-card"><span class="feature-number">04</span><h3>Impostazioni</h3><p>Preferenze locali e informazioni essenziali del sistema.</p></article></div></div></section>
       <section class="section"><div class="container"><div class="section-heading"><div><p class="eyebrow">PIATTAFORME</p><h2>Ogni sistema, con il suo percorso.</h2></div></div><div class="platform-grid"><article class="platform-card"><div class="platform-symbol">⊞</div><h3>Windows</h3><p>Installer EXE con procedura guidata, aggiornamento e registrazione della disinstallazione.</p></article><article class="platform-card"><div class="platform-symbol">◈</div><h3>Fedora e Nobara</h3><p>Pacchetto RPM nativo, integrazione nel menu applicazioni e gestione tramite il sistema.</p></article><article class="platform-card"><div class="platform-symbol">⌘</div><h3>Windows tramite Wine</h3><p>Una guida alternativa per chi utilizza Linux e desidera provare il setup Windows compatibile.</p></article></div></div></section>
+    </section>
+
+    <section class="page" id="page-store" data-page="store">
+      <div class="container store-page">
+        <div class="page-heading-row"><div><p class="eyebrow">LUNAR SOFTWARE CENTER</p><h1>Esplora le applicazioni.</h1><p class="body-copy">Catalogo collegato al servizio Lunar.</p></div><div class="system-summary" id="systemSummary">Sistema rilevato: …</div></div>
+        <div class="store-toolbar"><input id="storeSearch" type="search" placeholder="Cerca applicazioni…" aria-label="Cerca applicazioni"><select id="categoryFilter" aria-label="Filtra categoria"><option value="">Tutte le categorie</option></select><select id="storeFilter" aria-label="Filtra disponibilità"><option value="all">Tutte</option><option value="available">Disponibili per me</option><option value="favorites">Preferiti</option></select></div>
+        <p class="store-status" id="storeStatus" aria-live="polite">Caricamento catalogo…</p>
+        <div class="store-grid" id="storeGrid"></div>
+      </div>
     </section>
 
     <section class="page" id="page-download" data-page="download">
@@ -266,6 +276,9 @@ wine --version</code></pre><p class="guide-links"><a href="https://packages.fedo
 
   <footer class="site-footer"><div class="container footer-inner"><a class="brand footer-brand" href="#home"><span class="brand-mark">☾</span><span>LUNAR</span></a><p>Your software. One place.</p><div><a href="#supporto">Supporto</a><a href="https://github.com/mazrouiradhwen12-art/lunar-platform" target="_blank" rel="noopener">GitHub</a></div><small>© Lunar · Progetto indipendente</small></div></footer>
 
+  <div class="modal" id="platformModal" aria-hidden="true"><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="platformTitle"><button class="modal-close" data-close-modal aria-label="Chiudi">×</button><p class="eyebrow">PREFERENZA DI INSTALLAZIONE</p><h2 id="platformTitle">Non è il tuo sistema?</h2><p>Scegli quale piattaforma vuoi usare per questa applicazione.</p><label class="field-label">Sistema operativo<select id="platformChoice"><option value="windows">Windows</option><option value="linux">Fedora / Nobara (RPM)</option></select></label><label class="field-label">Memorizza la scelta<select id="platformScope"><option value="app">Solo per questa applicazione</option><option value="global">Ricorda per sempre</option></select></label><p class="availability-note" id="platformAvailability"></p><div class="modal-actions"><button class="button button-outline" data-close-modal>Annulla</button><button class="button button-dark" id="confirmPlatform">Conferma</button></div></div></div>
+
+  <div class="modal" id="detailModal" aria-hidden="true"><div class="modal-card detail-modal" role="dialog" aria-modal="true" aria-labelledby="detailTitle"><button class="modal-close" data-close-modal aria-label="Chiudi">×</button><div id="appDetail"></div></div></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
