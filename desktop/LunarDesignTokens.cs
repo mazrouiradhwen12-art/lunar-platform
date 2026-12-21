@@ -6,11 +6,11 @@ internal static class LunarDesignTokens
     public const string Ink = "#20242A";
     public const string Muted = "#6D7580";
     public const string Line = "#E4E7EB";
-    public const string Paper = "#FFFFFF";
+    public const string Paper = "#FFF";
     public const string Background = "#F6F7F8";
     public const string Accent = "#2F81F7";
-    public const string Success = "#238636";
-    public const string Danger = "#B42332";
+    public const string Success = "#167B49";
+    public const string Danger = "#BD3440";
     public const string SurfaceRaised = "#F6F8FA";
     public const string SurfaceSoft = "#EEF1F3";
 

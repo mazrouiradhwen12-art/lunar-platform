@@ -35,11 +35,11 @@ test("desktop and website Store use the same visual palette, radii and spacing s
     ["Ink", "#20242A"],
     ["Muted", "#6D7580"],
     ["Line", "#E4E7EB"],
-    ["Paper", "#FFFFFF"],
+    ["Paper", "#FFF"],
     ["Background", "#F6F7F8"],
     ["Accent", "#2F81F7"],
-    ["Success", "#238636"],
-    ["Danger", "#B42332"],
+    ["Success", "#167B49"],
+    ["Danger", "#BD3440"],
     ["SurfaceRaised", "#F6F8FA"]
   ]) {
     assert.ok(tokens.includes(name + ' = "' + value + '"'), "Desktop token must match " + name);
