@@ -29,13 +29,14 @@ if (typeof globalThis.crypto.DigestStream !== "function") {
 }
 
 class FakeD1 {
-  constructor({ fail = false, existingIds = [], catalogApps = [], appRows = [], fileRows = [], packageRefs = [] } = {}) {
+  constructor({ fail = false, existingIds = [], catalogApps = [], appRows = [], fileRows = [], packageRefs = [], mediaRefs = [] } = {}) {
     this.fail = fail;
     this.existingIds = new Set(existingIds);
     this.catalogApps = catalogApps;
     this.appRows = new Map(appRows.map(row => [row.id, row]));
     this.fileRows = new Map(fileRows.map(row => [row.id, row]));
     this.packageRefs = [...packageRefs];
+    this.mediaRefs = [...mediaRefs];
     this.executed = [];
   }
 
@@ -53,6 +54,9 @@ class FakeD1 {
         if (sql.includes("SELECT window_start, attempts FROM lunar_admin_login_attempts")) return null;
         if (sql.includes("SELECT app_id FROM lunar_app_package_files WHERE file_id=?")) {
           return db.packageRefs.find(row => row.file_id === this.values[0]) || null;
+        }
+        if (sql.includes("SELECT app_id FROM lunar_app_media_files WHERE file_id=?")) {
+          return db.mediaRefs.find(row => row.file_id === this.values[0]) || null;
         }
         if (sql.includes("SELECT * FROM lunar_files WHERE id = ?")) return db.fileRows.get(this.values[0]) || null;
         if (sql.includes("FROM lunar_files WHERE id=?")) return db.fileRows.get(this.values[0]) || null;
@@ -81,7 +85,14 @@ class FakeD1 {
       async run() {
         if (db.fail) throw new Error("D1 unavailable");
         db.executed.push({ sql, values: this.values });
-        if (sql.startsWith("INSERT INTO lunar_app_package_files")) {
+        if (sql.startsWith("INSERT INTO lunar_app_media_files")) {
+          const [app_id, file_id] = this.values;
+          db.mediaRefs = db.mediaRefs.filter(row => row.app_id !== app_id || row.file_id !== file_id);
+          db.mediaRefs.push({ app_id, file_id });
+        } else if (sql.startsWith("DELETE FROM lunar_app_media_files WHERE app_id=?")) {
+          const [app_id] = this.values;
+          db.mediaRefs = db.mediaRefs.filter(row => row.app_id !== app_id);
+        } else if (sql.startsWith("INSERT INTO lunar_app_package_files")) {
           const [app_id, file_id, platform] = this.values;
           db.packageRefs = db.packageRefs.filter(row => row.app_id !== app_id || row.platform !== platform);
           db.packageRefs.push({ app_id, file_id, platform });
@@ -823,7 +834,8 @@ test("image deletion is blocked when a draft or published app references its med
   };
   const env = createEnv({
     fileRows: [image],
-    appRows: [{ id: "test-app", status: "draft", manifest_json: JSON.stringify(manifest) }]
+    appRows: [{ id: "test-app", status: "draft", manifest_json: JSON.stringify(manifest) }],
+    mediaRefs: [{ app_id: "test-app", file_id: "image-file-id" }]
   });
   const cookie = await login(env);
   const originalFetch = globalThis.fetch;
@@ -859,6 +871,39 @@ test("file deletion is blocked when a published manifest references its D1 fileI
     assert.equal(response.status, 409);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("saving an app manifest creates a durable D1 reference for its uploaded icon", async () => {
+  const image = {
+    id: "icon-image-id",
+    github_repository: "mazrouiradhwen12-art/lunar-apps",
+    release_tag: "lunar-media",
+    github_asset_id: 828,
+    file_name: "test-app-icon.png",
+    content_type: "image/png",
+    file_kind: "image",
+    platform: null,
+    size_bytes: 4096,
+    sha256: "d".repeat(64),
+    app_id: null,
+    status: "active"
+  };
+  const env = createEnv({ fileRows: [image] });
+  const cookie = await login(env);
+  const manifest = {
+    id: "icon-linked-app", name: "Icon Linked App", developer: "Test Team",
+    version: "1.0.0", category: "Utility", shortDescription: "Image reference test.",
+    graphics: { icon: "https://lunar.example/media/lunar-media/test-app-icon.png" },
+    compatibility: { windows: { available: false }, fedora: { available: false }, nobara: { available: false } },
+    packages: {}, status: "draft"
+  };
+  const response = await worker.fetch(new Request("https://lunar.example/api/admin/apps", {
+    method: "POST",
+    headers: { Origin: "https://lunar.example", Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(manifest)
+  }), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(env.DB.mediaRefs, [{ app_id: "icon-linked-app", file_id: "icon-image-id" }]);
 });
 
 test("published apps require developer and icon and default title/subtitle from name and short description", async () => {

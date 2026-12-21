@@ -7,6 +7,12 @@ const read = path => readFile(new URL(path, root), "utf8");
 
 test("package references use D1 ON DELETE RESTRICT and backfill existing fileId manifests", async () => {
   const migration = await read("migrations/0003_package_references.sql");
+  const mediaMigration = await read("migrations/0004_media_references.sql");
+  assert.match(mediaMigration, /REFERENCES lunar_apps_v2\(id\) ON DELETE RESTRICT/i);
+  assert.match(mediaMigration, /REFERENCES lunar_files\(id\) ON DELETE RESTRICT/i);
+  assert.match(mediaMigration, /CREATE TABLE IF NOT EXISTS lunar_app_media_files/);
+  assert.match(mediaMigration, /graphics\.icon/);
+  assert.match(mediaMigration, /graphics\.screenshots/);
   assert.match(migration, /REFERENCES lunar_apps_v2\(id\) ON DELETE RESTRICT/i);
   assert.match(migration, /REFERENCES lunar_files\(id\) ON DELETE RESTRICT/i);
   assert.match(migration, /json_extract\(a\.manifest_json, '\$\.packages\.windows\.fileId'\)/);

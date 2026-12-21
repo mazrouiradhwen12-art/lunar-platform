@@ -453,8 +453,28 @@ async function packageReferenceStatements(env, appId, manifest, platformOnly = "
         .bind(appId, fileId, platform)
     );
   }
+  return [...statements, ...await mediaReferenceStatements(env, appId, manifest)];
+}
+async function mediaReferenceStatements(env, appId, manifest) {
+  const repository = appRepositoryForUpload(env);
+  const files = await env.DB.prepare(
+    "SELECT id, github_repository, release_tag, file_name, file_kind, status FROM lunar_files WHERE file_kind='image' AND status='active' AND github_repository=?"
+  ).bind(repository).all();
+  const statements = [
+    env.DB.prepare("DELETE FROM lunar_app_media_files WHERE app_id=?").bind(appId)
+  ];
+  for (const file of files.results || []) {
+    if (file.file_kind !== "image" || file.status !== "active" || file.github_repository !== repository) continue;
+    if (imageAssetReferencedByManifest(manifest, file)) {
+      statements.push(
+        env.DB.prepare("INSERT INTO lunar_app_media_files (app_id, file_id) VALUES (?, ?)")
+          .bind(appId, file.id)
+      );
+    }
+  }
   return statements;
 }
+
 function imageAssetReferencedByManifest(manifest, file) {
   const tag = String(file.release_tag || "");
   const name = String(file.file_name || "");
@@ -1036,7 +1056,8 @@ async function handleApi(request, env) {
     manifest.updatedAt = new Date().toISOString();
     await env.DB.batch([
       env.DB.prepare("UPDATE lunar_apps_v2 SET status='archived', manifest_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(manifest), appMatch[1]),
-      env.DB.prepare("DELETE FROM lunar_app_package_files WHERE app_id=?").bind(appMatch[1])
+      env.DB.prepare("DELETE FROM lunar_app_package_files WHERE app_id=?").bind(appMatch[1]),
+      env.DB.prepare("DELETE FROM lunar_app_media_files WHERE app_id=?").bind(appMatch[1])
     ]);
     return json({ ok: true, archived: appMatch[1] });
   }
@@ -1061,6 +1082,15 @@ async function handleApi(request, env) {
       return json({ error: "ID asset GitHub non valido: eliminazione bloccata." }, 409);
     }
     if (row.file_kind === "image") {
+      let linkedMedia;
+      try {
+        linkedMedia = await env.DB.prepare("SELECT app_id FROM lunar_app_media_files WHERE file_id=?").bind(row.id).first();
+      } catch {
+        return json({ error: "Riferimenti immagine non verificabili. Eliminazione bloccata per sicurezza." }, 503);
+      }
+      if (linkedMedia) {
+        return json({ error: "Immagine collegata a un'applicazione. Scollega o sostituisci prima l'icona, il banner o lo screenshot." }, 409);
+      }
       let appRows;
       try {
         appRows = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2").all();
