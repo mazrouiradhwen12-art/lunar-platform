@@ -76,7 +76,7 @@ jobs:
           assert.ok(app.includes("async function loadCatalog(force = false)"), "Store must load the current Worker catalog");
           assert.ok(app.includes('api("/catalog"'), "Store must use /api/catalog");
           assert.ok(app.includes("function renderStore()") && app.includes("function openDetails(app)"), "Store cards and details are required");
-          assert.ok(app.includes("function safePackageUrl(pkg, platform)") && app.includes("/download/apps/"), "Store downloads must use the Worker proxy");
+          assert.ok(app.includes("function safePackageUrl(pkg, platform)") && app.includes('segments[0] !== "download"') && app.includes('segments[1] !== "apps"'), "Store downloads must use the Worker proxy");
           assert.ok(app.includes("function safeStoreImageUrl(value)") && app.includes("/media/"), "Store images must use Worker media proxy");
           assert.ok(app.includes("Non disponibile per questo sistema"), "Unavailable platform reason is required");
 
