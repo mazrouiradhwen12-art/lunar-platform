@@ -358,6 +358,11 @@
   function renderStore() {
     const grid = $("#storeGrid");
     if (!grid) return;
+    const systemSummary = $("#systemSummary");
+    if (systemSummary) {
+      const preference = platformNames[globalPlatform] || platformNames.unsupported;
+      systemSummary.textContent = "Sistema rilevato: " + detectedPlatformLabel() + " · Preferenza: " + preference;
+    }
     const query = ($("#storeSearch")?.value || "").trim().toLocaleLowerCase("it");
     const category = $("#categoryFilter")?.value || "";
     const filter = $("#storeFilter")?.value || "all";
@@ -516,7 +521,28 @@
     if (event.target === modal) closeModals();
   }));
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && $$(".modal.show").length) closeModals();
+    const modal = $(".modal.show")[0];
+    if (!modal) return;
+    if (event.key === "Escape") {
+      closeModals();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = [...modal.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
+      .filter(element => !element.hidden && element.getAttribute("aria-hidden") !== "true");
+    if (!focusable.length) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   });
   $("#storeSearch")?.addEventListener("input", renderStore);
   $("#categoryFilter")?.addEventListener("change", renderStore);
@@ -1109,6 +1135,17 @@
     const message = $("#editorMessage");
     message.textContent = "Salvataggio…";
     const manifest = manifestFromForm(form);
+    if (manifest.status === "published") {
+      const hasPackage = Boolean(manifest.packages.windows.fileId || manifest.packages.rpm.fileId);
+      const missing = [];
+      if (!manifest.developer) missing.push("sviluppatore");
+      if (!manifest.graphics.icon) missing.push("icona");
+      if (!hasPackage) missing.push("almeno un pacchetto EXE/RPM caricato");
+      if (missing.length) {
+        message.textContent = "Per pubblicare completa: " + missing.join(", ") + ". Puoi salvare prima una bozza e caricare i file nella sezione Pacchetti.";
+        return;
+      }
+    }
     const editing = Boolean(form.elements.namedItem("id").value);
     const endpoint = editing ? "/admin/apps/" + encodeURIComponent(manifest.id) : "/admin/apps";
     try {

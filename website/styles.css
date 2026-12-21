@@ -138,7 +138,7 @@
 .app-card-footer .button{flex:1;min-width:0}
 .favorite-button{width:46px;min-width:46px;padding:8px}
 .app-availability{font-size:11px;line-height:1.5;color:var(--muted);margin:0}
-.other-system{border:0;padding:4px 0;background:none;color:var(--red);font-size:11px;font-weight:750;text-decoration:underline;text-underline-offset:3px;align-self:flex-start;min-height:32px}
+.other-system{border:0;padding:4px 0;background:none;color:var(--red);font-size:11px;font-weight:750;text-decoration:underline;text-underline-offset:3px;align-self:flex-start;min-height:44px}
 .empty-state{grid-column:1/-1;display:grid;justify-items:start;gap:12px;background:var(--paper);border:1px dashed var(--line);border-radius:var(--radius-card);padding:26px;color:var(--muted);font-size:13px}
 .store-skeleton{min-height:260px;position:relative;overflow:hidden;background:linear-gradient(90deg,var(--paper),var(--surface-raised),var(--paper));background-size:200% 100%;animation:lunar-skeleton 1.4s ease-in-out infinite}
 @keyframes lunar-skeleton{to{background-position:-200% 0}}
