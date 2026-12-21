@@ -7,8 +7,8 @@
   <meta name="description" content="Lunar è un Software Center per Windows, Fedora e Nobara. Scopri, installa e aggiorna le tue applicazioni da un unico posto.">
   <title>Lunar — Il tuo software, in un solo posto</title>
   <link rel="icon" href="/assets/lunar-mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=5">
-  <script src="/app.js?v=5" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=7">
+  <script src="/app.js?v=7" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Salta al contenuto</a>
@@ -20,6 +20,7 @@
       <nav class="main-nav" aria-label="Navigazione principale">
         <a href="#home" data-route="home">Home</a>
         <a href="#presentazione" data-route="presentazione">Presentazione</a>
+        <a href="#store" data-route="store">Store</a>
         <a href="#download" data-route="download">Download</a>
         <a href="#installazione" data-route="installazione">Installazione</a>
         <a href="#supporto" data-route="supporto">Supporto</a>
@@ -28,7 +29,7 @@
       <button class="mobile-menu" id="mobileMenu" aria-label="Apri navigazione" aria-expanded="false">☰</button>
     </div>
     <div class="mobile-nav" id="mobileNav" hidden>
-      <a href="#home">Home</a><a href="#presentazione">Presentazione</a><a href="#download">Download</a><a href="#installazione">Installazione</a><a href="#supporto">Supporto</a>
+      <a href="#home">Home</a><a href="#presentazione">Presentazione</a><a href="#store">Store</a><a href="#download">Download</a><a href="#installazione">Installazione</a><a href="#supporto">Supporto</a>
     </div>
   </header>
 
@@ -78,6 +79,41 @@
       <section class="section"><div class="container"><div class="section-heading"><div><p class="eyebrow">PIATTAFORME</p><h2>Ogni sistema, con il suo percorso.</h2></div></div><div class="platform-grid"><article class="platform-card"><div class="platform-symbol">⊞</div><h3>Windows</h3><p>Installer EXE con procedura guidata, aggiornamento e registrazione della disinstallazione.</p></article><article class="platform-card"><div class="platform-symbol">◈</div><h3>Fedora e Nobara</h3><p>Pacchetto RPM nativo, integrazione nel menu applicazioni e gestione tramite il sistema.</p></article><article class="platform-card"><div class="platform-symbol">⌘</div><h3>Windows tramite Wine</h3><p>Una guida alternativa per chi utilizza Linux e desidera provare il setup Windows compatibile.</p></article></div></div></section>
     </section>
 
+    <section class="page" id="page-store" data-page="store">
+      <div class="container store-page">
+        <section class="store-hero" aria-labelledby="storeHeroTitle">
+          <div class="store-hero-copy">
+            <p class="store-hero-eyebrow">LUNAR · SOFTWARE STORE</p>
+            <h2 id="storeHeroTitle">Scopri qualcosa di nuovo.</h2>
+            <p>App utili per creare, lavorare e divertirti. Un catalogo semplice, aggiornato automaticamente e pensato per il tuo computer.</p>
+            <div class="store-hero-actions">
+              <button class="button store-hero-button" id="storeHeroExplore" type="button">Esplora il catalogo <span aria-hidden="true">→</span></button>
+              <span class="store-hero-count" id="storeHeroCount">Catalogo in aggiornamento</span>
+            </div>
+          </div>
+          <div class="store-hero-art" aria-label="Applicazioni in evidenza">
+            <div class="store-hero-orb store-hero-orb-one" aria-hidden="true"></div>
+            <div class="store-hero-orb store-hero-orb-two" aria-hidden="true"></div>
+            <div class="store-hero-apps" id="storeHeroApps"></div>
+          </div>
+        </section>
+
+        <div class="store-catalog" id="storeCatalog">
+          <div class="page-heading-row">
+            <div><p class="eyebrow">IL CATALOGO</p><h1>Tutte le applicazioni.</h1><p class="body-copy">Cerca per nome, categoria o sviluppatore e controlla la compatibilità con il tuo sistema.</p></div>
+            <div class="system-summary" id="systemSummary">Sistema rilevato: …</div>
+          </div>
+          <div class="store-toolbar">
+            <input id="storeSearch" type="search" placeholder="Cerca per nome, categoria o sviluppatore…" aria-label="Cerca applicazioni">
+            <select id="categoryFilter" aria-label="Filtra categoria"><option value="">Tutte le categorie</option></select>
+            <select id="storeFilter" aria-label="Filtra disponibilità"><option value="all">Tutte le app</option><option value="available">Disponibili per me</option><option value="favorites">Preferiti</option></select>
+          </div>
+          <p class="store-status" id="storeStatus" aria-live="polite">Caricamento catalogo…</p>
+          <div class="store-grid" id="storeGrid"></div>
+        </div>
+      </div>
+    </section>
+
     <section class="page" id="page-download" data-page="download">
       <div class="container page-hero"><p class="eyebrow">DOWNLOAD</p><h1>Scarica Lunar<br><span>per il tuo sistema.</span></h1><p>Le versioni vengono pubblicate quando superano i controlli di compilazione e distribuzione.</p></div>
       <section class="section section-white"><div class="container download-grid">
@@ -94,7 +130,8 @@
       <section class="section section-white"><div class="container guide-grid">
         <article class="guide-card"><span class="tag">WINDOWS</span><h2>Installazione EXE</h2><ol><li>Scarica il setup dalla pagina Download.</li><li>Apri il file e controlla il nome dell'editore e la versione.</li><li>Scegli la cartella e le scorciatoie.</li><li>Conferma e completa la procedura guidata.</li></ol></article>
         <article class="guide-card"><span class="tag">FEDORA / NOBARA</span><h2>Installazione RPM</h2><ol><li>Scarica il pacchetto RPM corretto per la tua architettura.</li><li>Aprilo con il gestore software oppure segui il comando specifico indicato nella release.</li><li>Controlla i dettagli del pacchetto e conferma.</li><li>Avvia Lunar dal menu applicazioni.</li></ol></article>
-        <article class="guide-card"><span class="tag">WINE</span><h2>Avvio del setup Windows</h2><ol><li>Installa Wine dalla fonte ufficiale o dai repository della distribuzione.</li><li>Su Fedora/Nobara compatibili, il pacchetto dei repository si chiama <code>wine</code>.</li><li>Scarica l'installer EXE di Lunar.</li><li>Apri il setup con Wine e segui le istruzioni.</li><li>Alcune funzioni specifiche di Windows potrebbero non funzionare.</li></ol><pre><code>sudo dnf install wine
+        <article class="guide-card"><span class="tag">WINE</span><h2>Avvio del setup Windows</h2><ol><li>Installa Wine dalla fonte ufficiale o dai repository della distribuzione.</li><li>Su Fedora/Nobara compatibili, il pacchetto dei repository si chiama <code>wine</code>.</li><li>Scarica l'installer EXE di Lunar.</li><li>Apri un terminale nella cartella in cui hai scaricato il file e avvia il setup con il comando qui sotto.</li><li>Alcune funzioni specifiche di Windows potrebbero non funzionare.</li></ol><p>Per avviare il setup scaricato:</p><pre><code>wine Lunar-Setup.exe</code></pre>
+        <p>Per controllare che Wine sia disponibile:</p><pre><code>sudo dnf install wine
 wine --version</code></pre><p class="guide-links"><a href="https://packages.fedoraproject.org/pkgs/wine/wine/" target="_blank" rel="noopener noreferrer">Pacchetto Fedora</a> · <a href="https://www.winehq.org/" target="_blank" rel="noopener noreferrer">WineHQ ufficiale</a></p></article>
         <article class="guide-card"><span class="tag">SICUREZZA</span><h2>Prima di installare</h2><ol><li>Verifica sistema operativo e architettura.</li><li>Controlla versione, provenienza e checksum.</li><li>Non eseguire comandi che non riconosci.</li><li>In caso di errore, consulta la guida specifica dell'applicazione.</li></ol></article>
       </div></section>
@@ -127,13 +164,13 @@ wine --version</code></pre><p class="guide-links"><a href="https://packages.fedo
                 <div class="accordion-content">
                   <div class="form-grid">
                     <label>Nome applicazione *<input name="name" required maxlength="120" placeholder="Es. Blender"></label>
-                    <label>Versione *<input name="version" required maxlength="50" placeholder="Es. 4.5.0"></label>
+                    <label>Versione *<input name="version" required pattern="(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?" title="Usa SemVer, ad esempio 1.2.3." maxlength="50" placeholder="Es. 4.5.0"></label>
                     <label>Sviluppatore<input name="developer" maxlength="120" placeholder="Nome del team o autore"></label>
                     <label>Categoria *<select name="category" required><option value="">Scegli una categoria</option><option>Produttività</option><option>Giochi</option><option>Grafica e design</option><option>Multimedia</option><option>Internet</option><option>Sviluppo</option><option>Sistema</option><option>Sicurezza</option><option>Istruzione</option><option>Utility</option><option>Altro</option></select></label>
                     <label>Titolo promozionale<input name="title" maxlength="160" placeholder="Titolo mostrato nella scheda"></label>
                     <label>Sottotitolo<input name="subtitle" maxlength="180" placeholder="Una frase breve"></label>
                   </div>
-                  <label>Descrizione breve<textarea name="shortDescription" rows="2" maxlength="500" placeholder="Una riga per presentare l'app nello Store"></textarea></label>
+                  <label>Descrizione breve *<textarea name="shortDescription" required rows="2" maxlength="500" placeholder="Una riga per presentare l'app nello Store"></textarea></label>
                   <label>Descrizione completa *<textarea name="description" rows="4" required maxlength="8000" placeholder="Spiega cosa fa l'applicazione e a chi è utile…"></textarea></label>
                   <div class="form-grid">
                     <label>Funzionalità principali <span class="field-hint">Una per riga</span><textarea name="features" rows="3" placeholder="Modifica immagini&#10;Esporta progetti"></textarea></label>
@@ -216,10 +253,10 @@ wine --version</code></pre><p class="guide-links"><a href="https://packages.fedo
                 <summary><span class="accordion-number">05</span><span class="accordion-title"><b>Pacchetti e download</b><small>Collega gli installer Windows e Linux, con checksum</small></span><span class="accordion-chevron">⌄</span></summary>
                 <div class="accordion-content">
                   <div class="form-grid">
-                    <fieldset><legend>Windows · EXE</legend><label>URL installer HTTPS<input name="windowsUrl" type="url" placeholder="https://…"></label><label>Nome file<input name="windowsFile" placeholder="programma-setup.exe"></label><label>Dimensione<input name="windowsSize" placeholder="Es. 25 MB"></label><label>SHA-256<input name="windowsSha" maxlength="64" placeholder="64 caratteri esadecimali"></label><label>Release GitHub<input name="windowsRelease" type="url" placeholder="https://github.com/…"></label></fieldset>
-                    <fieldset><legend>Linux · RPM</legend><label>URL pacchetto HTTPS<input name="rpmUrl" type="url" placeholder="https://…"></label><label>Nome file<input name="rpmFile" placeholder="programma.rpm"></label><label>Dimensione<input name="rpmSize" placeholder="Es. 25 MB"></label><label>SHA-256<input name="rpmSha" maxlength="64" placeholder="64 caratteri esadecimali"></label><label>Release GitHub<input name="rpmRelease" type="url" placeholder="https://github.com/…"></label></fieldset>
+                    <fieldset><legend>Windows · EXE</legend><input type="hidden" name="windowsFileId"><input type="hidden" name="windowsReleaseTag"><input type="hidden" name="windowsAssetId"><label>Carica installer EXE dal PC<input type="file" accept=".exe,application/vnd.microsoft.portable-executable" data-package-upload="windows"></label><p class="form-message" id="windowsUploadMessage" role="status" aria-live="polite">Salva prima l'app come bozza. Un solo RPM viene condiviso da Fedora e Nobara; il caricamento aggiorna automaticamente URL, dimensione e checksum.</p><label>URL installer HTTPS<input name="windowsUrl" type="url" readonly placeholder="Compilato dopo il caricamento"></label><label>Nome file<input name="windowsFile" readonly placeholder="Compilato automaticamente"></label><label>Dimensione in byte<input name="windowsSize" readonly placeholder="Compilata automaticamente"></label><label>SHA-256<input name="windowsSha" maxlength="64" readonly placeholder="Calcolato e verificato"></label><label>Release GitHub<input name="windowsRelease" type="url" readonly placeholder="Release dedicata all'app"></label></fieldset>
+                    <fieldset><legend>Fedora / Nobara · RPM condiviso</legend><input type="hidden" name="rpmFileId"><input type="hidden" name="rpmReleaseTag"><input type="hidden" name="rpmAssetId"><label>Carica pacchetto RPM dal PC<input type="file" accept=".rpm,application/x-rpm" data-package-upload="rpm"></label><p class="form-message" id="rpmUploadMessage" role="status" aria-live="polite">Salva prima l'app come bozza. Il caricamento aggiorna automaticamente i dati del pacchetto.</p><label>URL pacchetto HTTPS<input name="rpmUrl" type="url" readonly placeholder="Compilato dopo il caricamento"></label><label>Nome file<input name="rpmFile" readonly placeholder="Compilato automaticamente"></label><label>Dimensione in byte<input name="rpmSize" readonly placeholder="Compilata automaticamente"></label><label>SHA-256<input name="rpmSha" maxlength="64" readonly placeholder="Calcolato e verificato"></label><label>Release GitHub<input name="rpmRelease" type="url" readonly placeholder="Release dedicata all'app"></label></fieldset>
                   </div>
-                  <p class="editor-help">Per pubblicare l'app serve almeno un pacchetto HTTPS con nome file e SHA-256 valido, associato a una piattaforma contrassegnata come disponibile.</p>
+                  <p class="editor-help">Procedura: salva prima l'app come bozza, poi carica qui l'EXE e/o l'RPM. L'RPM caricato vale per Fedora e Nobara. Dopo il caricamento, torna alla sezione Compatibilità, attiva soltanto i sistemi supportati e salva lo stato Pubblicata. Non impostare una piattaforma come disponibile senza aver caricato il relativo pacchetto.</p>
                 </div>
               </details>
 
@@ -252,16 +289,10 @@ wine --version</code></pre><p class="guide-links"><a href="https://packages.fedo
           </section>
           <section class="admin-panel" id="adminReleases">
              <div class="admin-panel-head"><div><h2>Release GitHub</h2><p>Carica EXE/RPM nelle release e associa i pacchetti al catalogo Lunar.</p></div><button class="button button-outline" id="loadReleases">Aggiorna elenco</button></div>
-             <form id="releaseUploadForm" class="editor-section">
-               <h3>Carica un pacchetto in una release esistente</h3>
-               <p class="body-copy">Il file viene inviato dal Worker a GitHub. Il token di scrittura non viene mai esposto nel browser. Limite per file: 75 MB.</p>
-               <div class="form-grid">
-                 <label>Tag release GitHub *<input name="tag" required maxlength="90" placeholder="es. v2.0.0"></label>
-                 <label>Pacchetto EXE o RPM *<input name="file" type="file" accept=".exe,.rpm" required></label>
-               </div>
-               <div class="editor-actions"><button class="button button-green" type="submit">Carica su GitHub</button></div>
-               <p class="form-message" id="uploadMessage" role="status" aria-live="polite"></p>
-             </form>
+             <section class="editor-section file-dashboard">
+               <div class="admin-panel-head"><div><h3>Archivio pacchetti e immagini</h3><p>File su GitHub, stato D1, download e asset da riconciliare.</p></div><button class="button button-outline" id="loadFiles" type="button">Aggiorna archivio</button></div>
+               <div id="fileDashboardList" class="release-list" aria-live="polite">Caricamento archivio…</div>
+             </section>
              <div id="releaseList" class="release-list"></div>
            </section>
         </div>

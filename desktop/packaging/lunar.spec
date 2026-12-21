@@ -1,10 +1,10 @@
 Name:           lunar
-Version:        2.0.0
+Version:        2.0.2
 Release:        1%{?dist}
 Summary:        Lunar Software Center
 License:        LicenseRef-Proprietary
 URL:            https://github.com/mazrouiradhwen12-art/lunar-platform
-Source0:        lunar-2.0.0.tar.gz
+Source0:        lunar-2.0.2.tar.gz
 BuildArch:      x86_64
 
 Requires:       glibc >= 2.28
@@ -33,6 +33,25 @@ software packages on supported desktop operating systems.
 %install
 mkdir -p %{buildroot}/opt/lunar
 tar -xzf %{SOURCE0} -C %{buildroot}/opt/lunar
+
+# These are optional .NET diagnostics/debugger components, not application runtime
+# dependencies. In particular, the tracing provider would add an unnecessary
+# liblttng-ust.so.0 RPM requirement on Fedora/Nobara.
+rm -f \
+  %{buildroot}/opt/lunar/libcoreclrtraceptprovider.so \
+  %{buildroot}/opt/lunar/createdump \
+  %{buildroot}/opt/lunar/libmscordbi.so \
+  %{buildroot}/opt/lunar/libmscordaccore.so
+
+# The linux-x64 publish is the only payload packaged here. Remove Windows-only
+# Avalonia/System.Windows assemblies if present; keep Microsoft.Win32.Primitives,
+# which is a cross-platform .NET base-library assembly.
+find %{buildroot}/opt/lunar -type f \( \
+  -name 'Avalonia.Win32*.dll' -o \
+  -name 'System.Windows.*.dll' -o \
+  -name 'Microsoft.Win32.*.dll' ! -name 'Microsoft.Win32.Primitives.dll' \
+\) -delete
+
 chmod 0755 %{buildroot}/opt/lunar/Lunar
 mkdir -p %{buildroot}/usr/bin
 ln -s /opt/lunar/Lunar %{buildroot}/usr/bin/lunar
@@ -61,5 +80,5 @@ if command -v update-desktop-database >/dev/null 2>&1; then
 fi
 
 %changelog
-* Fri Dec 18 2026 Lunar Project <noreply@example.invalid> - 2.0.0-1
+* Fri Dec 18 2026 Lunar Project <noreply@example.invalid> - 2.0.2-1
 - Initial RPM package for Lunar Desktop.

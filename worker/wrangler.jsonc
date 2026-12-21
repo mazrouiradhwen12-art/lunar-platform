@@ -1,12 +1,13 @@
 {
   "name": "quiet-pine-4913",
   "main": "src/index.js",
-  "compatibility_date": "2026-12-18",
+  "compatibility_date": "2026-12-19",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "assets": {
     "directory": "../website",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/download/*", "/media/*"]
   },
   "d1_databases": [
     {
@@ -18,6 +19,7 @@
   ],
   "vars": {
     "GITHUB_REPOSITORY": "mazrouiradhwen12-art/lunar-platform",
-    "LUNAR_RELEASE_TAG": "v2.0.0"
+    "APPS_REPOSITORY": "mazrouiradhwen12-art/lunar-apps",
+    "LUNAR_ENV": "production"
   }
 }

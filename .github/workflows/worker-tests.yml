@@ -1,0 +1,30 @@
+name: Lunar Worker tests
+
+on:
+  push:
+    branches:
+      - fix/lunar-audit
+  pull_request:
+    branches:
+      - rebuild/lunar-platform-v2
+
+permissions:
+  contents: read
+
+jobs:
+  worker-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run Worker tests
+        run: npm test

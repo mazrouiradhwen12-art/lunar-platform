@@ -3,18 +3,20 @@ run-name: Lunar v2 final build · ${{ github.event_name }} · ${{ github.ref }}
 
 on:
   push:
-    branches: [ "rebuild/lunar-platform-v2" ]
+    branches: [ "rebuild/lunar-platform-v2", "fix/lunar-audit" ]
     tags: [ "v*" ]
     paths:
       - "desktop/**"
+      - "desktop.Tests/**"
       - "installer/**"
       - "worker/**"
       - "website/**"
       - ".github/workflows/**"
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "rebuild/lunar-platform-v2" ]
     paths:
       - "desktop/**"
+      - "desktop.Tests/**"
       - "installer/**"
       - "worker/**"
       - "website/**"
@@ -41,10 +43,16 @@ jobs:
         run: |
           node --check website/app.js
           node --check worker/src/index.js
+      - name: Install .NET 10 SDK for desktop configuration tests
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Test configurable Worker API base and host allowlist
+        run: dotnet run --project desktop.Tests/desktop.Tests.csproj -c Release
       - name: Run Worker API regression tests
         working-directory: worker
         run: npm test
-      - name: Verify public Store navigation and route coverage
+      - name: Verify public navigation, download page and admin upload coverage
         run: |
           node --input-type=module - <<'NODE'
           import fs from "node:fs";
@@ -52,26 +60,198 @@ jobs:
           const html = fs.readFileSync("website/index.html", "utf8");
           const app = fs.readFileSync("website/app.js", "utf8");
           const worker = fs.readFileSync("worker/src/index.js", "utf8");
-          assert.match(html, /<a href="#store" data-route="store">Store<\/a>/);
-          assert.match(html, /<a href="#store">Store<\/a>/);
-          assert.match(html, /data-page="store"/);
-          assert.match(app, /"store"/);
-          for (const route of ["home", "presentazione", "download", "installazione", "supporto", "store", "system"]) {
+
+          // The public Store was restored from the pre-removal history and uses the Worker catalog.
+          const navigationRoutes = ["home", "presentazione", "store", "download", "installazione", "supporto"];
+          const publicRoutes = ["home", "presentazione", "store", "download", "installazione", "supporto", "system"];
+          for (const route of navigationRoutes) {
+            assert.ok(html.includes('href="#' + route + '" data-route="' + route + '"'), "Missing navigation link: " + route);
+          }
+          for (const route of publicRoutes) {
             assert.ok(html.includes('data-page="' + route + '"'), "Missing page: " + route);
             assert.ok(app.includes('"' + route + '"'), "Missing route handling: " + route);
           }
-          assert.match(html, /id="windowsDownload"/);
-          assert.match(html, /id="rpmDownload"/);
-          assert.match(html, /id="downloadStatus"/);
-          assert.match(app, /showReleaseStatus/);
-          assert.match(app, /Keep the editor contents so Windows and RPM assets can be selected in sequence/);
-          assert.match(html, /id="releaseUploadForm"/);
-          assert.match(app, /\/admin\/github\/upload/);
-          assert.match(worker, /\/api\/admin\/github\/upload/);
-          console.log("Website navigation, downloads, admin upload and routes OK");
+          assert.ok(html.includes('id="page-store" data-page="store"'), "Restored Store page is required");
+          assert.ok(html.includes('id="platformModal"') && html.includes('id="detailModal"'), "Store details and platform dialogs are required");
+          assert.ok(app.includes("async function loadCatalog(force = false)"), "Store must load the current Worker catalog");
+          assert.ok(app.includes('api("/catalog"'), "Store must use /api/catalog");
+          assert.ok(app.includes("function renderStore()") && app.includes("function openDetails(app)"), "Store cards and details are required");
+          assert.ok(app.includes("function applyAppPalette(element, app)") && app.includes("function validPalette(value)"), "Historical app palette helper must be restored");
+          assert.ok(app.includes("function safePackageUrl(pkg, platform)") && app.includes('segments[0] !== "download"') && app.includes('segments[1] !== "apps"'), "Store downloads must use the Worker proxy");
+          assert.ok(app.includes("function safeStoreImageUrl(value)") && app.includes("/media/"), "Store images must use Worker media proxy");
+          assert.ok(app.includes("Non disponibile per questo sistema"), "Unavailable platform reason is required");
+
+          assert.ok(html.includes('id="page-download" data-page="download"'));
+          assert.ok(html.includes('id="windowsDownload"'));
+          assert.ok(html.includes('id="rpmDownload"'));
+          assert.ok(html.includes('id="downloadStatus"'));
+          assert.ok(html.includes("<h2>Wine</h2>"));
+          assert.ok(app.includes("showReleaseStatus"));
+          assert.ok(app.includes("function uploadPackageFile(file, platform, input)"), "Package upload must be attached to the app editor");
+          assert.ok(!app.includes("file.arrayBuffer()") && !app.includes("crypto.subtle.digest"), "Browser upload must not buffer packages to calculate SHA-256");
+          assert.ok(app.includes("xhr.upload.onprogress"), "Package upload must report real progress");
+          assert.ok(html.includes('data-package-upload="windows"') && html.includes('data-package-upload="rpm"'), "Per-app package file inputs are required");
+          assert.ok(html.includes('id="fileDashboardList"') && html.includes('id="loadFiles"'), "Admin file dashboard is required");
+          assert.match(html, /<input name="version" required[^>]*pattern="/, "Version field must validate SemVer before submission");
+          assert.match(html, /<textarea name="shortDescription" required/, "Short description must be mandatory in the admin form");
+          assert.ok(app.includes("/admin/github/upload"));
+          assert.ok(worker.includes("/api/admin/github/upload"));
+          assert.ok(worker.includes("/api/admin/github/image"));
+          assert.ok(!worker.includes("request.formData()") && !worker.includes("file.arrayBuffer()"), "Worker uploads must use raw streams, not multipart or full-file buffering");
+          assert.ok(worker.includes("APPS_REPOSITORY") && worker.includes("lunar_files"), "Environment-specific app repository and D1 file registry are required");
+          assert.ok(worker.includes("new crypto.DigestStream") && worker.includes("limitAndDigestUpload"), "Worker must hash and size-limit the real upload stream");
+          assert.ok(worker.includes("replayBodyAfterMagic"), "Magic-byte validation is required");
+          console.log("Website navigation, downloads, Wine card and admin upload routes OK");
           NODE
-      - name: Validate Wrangler JSON
-        run: node -e "JSON.parse(require('fs').readFileSync('worker/wrangler.jsonc','utf8')); console.log('wrangler.jsonc OK')"
+      - name: Verify Worker and desktop package metadata contract
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const models = fs.readFileSync("desktop/Models.cs", "utf8");
+          const worker = fs.readFileSync("worker/src/index.js", "utf8");
+          assert.match(models, /JsonPropertyName\("size"\)\]\s*public long Size/);
+          assert.match(models, /JsonPropertyName\("releaseTag"\)\]\s*public string ReleaseTag/);
+          assert.match(models, /JsonPropertyName\("assetId"\)\]\s*public long\? AssetId/);
+          assert.match(worker, /pkg\.size = valid \? Number\(pkg\.size\) : 0/);
+          console.log("Worker numeric package metadata matches the desktop C# model");
+          NODE
+      - name: Verify package links stay on the official Worker proxy
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const desktop = fs.readFileSync("desktop/Services/PackageInstaller.cs", "utf8");
+          const main = fs.readFileSync("desktop/MainWindow.cs", "utf8");
+          const website = fs.readFileSync("website/app.js", "utf8");
+          assert.match(desktop, /WorkerApiConfiguration\.IsConfiguredWorkerUri/);
+          assert.match(desktop, /public static bool IsWorkerPackageUrl/);
+          assert.match(desktop, /IsWorkerPackageUrl\(finalUri\.ToString\(\), routePlatform, package\.Sha256\)/);
+          assert.match(main, /IsWorkerPackageUrl\(package\.Url, "windows", package\.Sha256\)/);
+          assert.match(main, /IsWorkerPackageUrl\(rpm\.Url, "rpm", rpm\.Sha256\)/);
+          assert.ok(website.includes("function safePackageUrl(pkg, platform)"), "The restored Store must validate package URLs");
+          assert.ok(website.includes("function safeStoreImageUrl(value)"), "The restored Store must validate media URLs");
+          assert.ok(website.includes('segments[0] !== "download"') && website.includes('segments[1] !== "apps"'), "Website downloads must use the exact Worker package route");
+          assert.ok(website.includes('url.search !== "?sha256=" + sha256'), "Website downloads must include the validated SHA-256 digest");
+          assert.ok(website.includes('url.pathname.startsWith("/media/")'), "Website images must use the Worker media route");
+          assert.ok(website.includes("renderStore") && website.includes("openPlatformModal"), "The restored public Store renderer and platform selector are required");
+          const html = fs.readFileSync("website/index.html", "utf8");
+          assert.ok(html.includes('id="platformModal"') && html.includes('id="detailModal"'), "Public Store detail and platform dialogs are required");
+          console.log("Desktop and website package links are constrained to the official Worker proxy; public Store restored");
+          NODE
+      - name: Verify Avalonia self-update uses only the Worker
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const updater = fs.readFileSync("desktop/Services/LunarSelfUpdater.cs", "utf8");
+          const installer = fs.readFileSync("desktop/Services/PackageInstaller.cs", "utf8");
+          const main = fs.readFileSync("desktop/MainWindow.cs", "utf8");
+          assert.ok(updater.includes('WorkerApiConfiguration.Endpoint("api/downloads/lunar")'), "Self-update metadata must use the configured Worker endpoint");
+          assert.ok(updater.includes("Http.GetAsync(MetadataUri"), "Self-update metadata must be fetched through the configured Worker URI");
+          assert.ok(!/api\.github\.com|github\.com/i.test(updater), "The Avalonia updater must not contain GitHub URLs");
+          const desktopSources = ["desktop/MainWindow.cs", "desktop/Services/PackageInstaller.cs", "desktop/Services/WorkerApiConfiguration.cs"];
+          for (const path of desktopSources) {
+            const source = fs.readFileSync(path, "utf8");
+            assert.ok(!/https?:\/\/[^\s"\x27]*github\.com/i.test(source), "Desktop source must not call GitHub: " + path);
+          }
+          assert.ok(installer.includes("WorkerApiConfiguration.IsConfiguredWorkerUri"), "Package downloads must use the configured Worker host");
+          assert.ok(main.includes("WorkerApiConfiguration.IsMediaUrl"), "Images must be fetched only through the configured Worker media route");
+          for (const [path, source] of [["desktop/MainWindow.cs", main], ["desktop/Services/PackageInstaller.cs", installer], ["desktop/Services/LunarSelfUpdater.cs", updater]]) {
+            assert.ok(source.includes("AllowAutoRedirect = false"), "HTTP redirects must be disabled to prevent direct external requests: " + path);
+          }
+          assert.ok(installer.includes('segments[1] == "lunar"'), "PackageInstaller must accept the fixed Worker Lunar route");
+          assert.ok(main.includes("CheckLunarSelfUpdateAsync(showNotification: true)"), "Automatic update checks must include Lunar itself");
+          assert.ok(main.includes("DownloadAndVerifyAsync(update.Package, progress)"), "Self-update must use the shared SHA-256 verified downloader");
+          assert.ok(main.includes("StartSelfUpdate(downloaded, update.Platform)"), "Self-update must hand off to the native installer");
+          console.log("Avalonia self-update is Worker-only and verifies packages before native installer handoff");
+          NODE
+
+      - name: Verify supported desktop platform detection
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const source = fs.readFileSync("desktop/MainWindow.cs", "utf8");
+          assert.match(source, /OperatingSystem\.IsWindows\(\)\s*\?\s*"windows"\s*:\s*OperatingSystem\.IsLinux\(\)\s*\?\s*"linux"\s*:\s*"unsupported"/);
+          assert.match(source, /if \(!OperatingSystem\.IsWindows\(\) && !OperatingSystem\.IsLinux\(\)\) return null;/);
+          assert.match(source, /version\.Build >= 22000 \? "Windows 11" : "Windows 10"/);
+          console.log("Unsupported hosts do not advertise installers; Windows 10/11 are distinguished by build");
+          NODE
+      - name: Verify release version propagation
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const workflow = fs.readFileSync(".github/workflows/build-desktop.yml", "utf8");
+          const installer = fs.readFileSync("installer/Lunar.iss", "utf8");
+          const website = fs.readFileSync("website/app.js", "utf8");
+          const html = fs.readFileSync("website/index.html", "utf8");
+          assert.ok(installer.includes("VersionInfoVersion={#AppVersion}.0"), "Inno Setup file version must follow AppVersion");
+          assert.ok(installer.includes("VersionInfoProductVersion={#AppVersion}.0"), "Inno Setup product version must follow AppVersion");
+          assert.ok(installer.includes("VersionInfoProductTextVersion={#AppVersion}"), "Inno Setup product text version must follow AppVersion");
+          assert.ok(workflow.includes('$setupFileVersion = $setupInfo.FileVersion.Trim()'), "Setup file version must be normalized before checking");
+          assert.ok(workflow.includes('$setupFileVersion -ne "$env:LUNAR_VERSION.0"'), "Setup file version must be checked in CI");
+          assert.ok(workflow.includes("$setupProductVersion = $setupInfo.ProductVersion.Trim()"), "Setup product version must be normalized before checking");
+          assert.ok(workflow.includes("$setupProductVersion -ne $env:LUNAR_VERSION"), "Setup product version must be checked in CI");
+          assert.ok(website.includes("function safeLunarDownloadUrl(file, platform)"), "Public Lunar download links must be constrained to the Worker");
+          assert.ok(website.includes("safeLunarDownloadUrl(file, platform)"), "Public Lunar links must call the URL validator");
+          assert.ok(html.includes("wine Lunar-Setup.exe"), "Wine guide must include the exact setup launch command");
+          assert.ok(workflow.includes('-p:Version="$env:LUNAR_VERSION"'), "Windows .NET app must use the resolved version");
+          assert.ok(workflow.includes('/DAppVersion=$env:LUNAR_VERSION'), "Inno Setup must use the resolved version");
+          assert.ok(workflow.includes('-p:Version="$LUNAR_VERSION"'), "Linux .NET app must use the resolved version");
+          assert.ok(workflow.includes('-e LUNAR_VERSION="$LUNAR_VERSION"'), "Fedora container must receive the resolved version");
+          assert.ok(workflow.includes('test "$rpm_version" = "$LUNAR_VERSION"'), "RPM metadata must match the resolved version");
+          assert.ok(workflow.includes('Resolve-LunarVersion "tag" "v9.8.7"'), "Windows version parser self-test is missing");
+          assert.ok(workflow.includes('resolve_lunar_version tag v9.8.7'), "Linux version parser self-test is missing");
+          console.log("Windows EXE, Inno Setup and Fedora RPM share the same resolved version");
+          NODE
+      - name: Validate Wrangler production and staging configs
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const production = JSON.parse(fs.readFileSync("worker/wrangler.jsonc", "utf8"));
+          const staging = JSON.parse(fs.readFileSync("worker/wrangler.staging.jsonc", "utf8"));
+          assert.equal(staging.name, "lunar-staging");
+          assert.equal(staging.d1_databases[0].database_name, "lunar-staging-db");
+          assert.notEqual(staging.d1_databases[0].database_id, production.d1_databases[0].database_id);
+          assert.equal(staging.vars.LUNAR_ENV, "staging");
+          assert.equal(production.vars.LUNAR_ENV, "production");
+          for (const [environment, config] of [["production", production], ["staging", staging]]) {
+            const workerFirst = config.assets?.run_worker_first || [];
+            for (const route of ["/api/*", "/download/*", "/media/*"]) {
+              assert.ok(workerFirst.includes(route), environment + " must route " + route + " through the Worker first");
+            }
+          }
+          assert.equal(production.vars.APPS_REPOSITORY, "mazrouiradhwen12-art/lunar-apps");
+          assert.equal(staging.vars.APPS_REPOSITORY, "mazrouiradhwen12-art/lunar-apps-staging");
+          assert.notEqual(staging.vars.APPS_REPOSITORY, production.vars.APPS_REPOSITORY);
+          assert.ok(!("GITHUB_TOKEN" in staging.vars), "A write token must not be stored in staging vars");
+          console.log("Production and isolated staging Wrangler configs are valid");
+          NODE
+
+      - name: Validate staging provisioning helper
+        run: |
+          bash -n worker/prepare-staging-d1.sh
+          node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          import assert from "node:assert/strict";
+          const setup = fs.readFileSync("worker/prepare-staging-d1.sh", "utf8");
+          const guide = fs.readFileSync("worker/STAGING.md", "utf8");
+          assert.ok(setup.includes("lunar-staging-db"));
+          assert.ok(setup.includes("wrangler.staging.jsonc"));
+          assert.ok(setup.includes("--jurisdiction eu"));
+          assert.ok(setup.includes("wrangler d1 list --json"));
+          assert.ok(!setup.includes("wrangler deploy"), "D1 helper must never deploy a Worker");
+          assert.ok(!/d1 migrations apply|secret put/i.test(setup), "D1 helper must not apply migrations or write secrets");
+          assert.ok(guide.includes("npm run db:apply:staging"));
+          assert.ok(guide.includes("npm run deploy:staging"));
+          assert.ok(guide.includes("GITHUB_READ_TOKEN"));
+          assert.ok(guide.includes("lunar-apps-staging"));
+          console.log("Staging setup helper and runbook safety checks OK");
+          NODE
+
       - name: Bundle Cloudflare Worker in dry-run mode
         working-directory: worker
         run: npx --yes wrangler@4.158.0 deploy --dry-run --outdir ../artifacts/worker
@@ -80,10 +260,16 @@ jobs:
           python - <<'PY'
           import sqlite3
           from pathlib import Path
-          sql = Path("worker/migrations/0001_init.sql").read_text()
           db = sqlite3.connect(":memory:")
-          db.executescript(sql)
-          print("D1 migration SQL OK")
+          migrations = sorted(Path("worker/migrations").glob("*.sql"))
+          assert migrations, "No D1 migrations found"
+          for migration in migrations:
+              db.executescript(migration.read_text())
+              print(f"Applied {migration.name}")
+          columns = {row[1] for row in db.execute("PRAGMA table_info(lunar_files)")}
+          required = {"id", "github_repository", "release_tag", "github_asset_id", "file_name", "file_kind", "platform", "size_bytes", "sha256", "app_id", "status", "download_count"}
+          assert required <= columns, f"lunar_files missing columns: {sorted(required - columns)}"
+          print("All D1 migrations and lunar_files schema OK")
           PY
       - name: Verify static website assets and installer terms
         run: |
@@ -113,14 +299,34 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Determine Lunar version
+        shell: pwsh
+        run: |
+          function Resolve-LunarVersion([string]$refType, [string]$refName, [string]$projectVersion) {
+            if ($refType -eq "tag") {
+              if ($refName -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw "Release tag must use vX.Y.Z." }
+              return $refName.Substring(1)
+            }
+            if ($projectVersion -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw "The project Version property must use X.Y.Z." }
+            return $projectVersion
+          }
+          if ((Resolve-LunarVersion "tag" "v9.8.7" "1.0.0") -ne "9.8.7") { throw "Tag version parsing failed" }
+          if ((Resolve-LunarVersion "branch" "rebuild/lunar-platform-v2" "3.4.5") -ne "3.4.5") { throw "Project version fallback failed" }
+          $projectVersion = (dotnet msbuild desktop/Lunar.Desktop.csproj -getProperty:Version).Trim()
+          $version = Resolve-LunarVersion $env:GITHUB_REF_TYPE $env:GITHUB_REF_NAME $projectVersion
+          "LUNAR_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Building Lunar version $version"
       - name: Check NuGet dependencies for known vulnerabilities
         run: dotnet list desktop/Lunar.Desktop.csproj package --vulnerable --include-transitive
       - name: Publish self-contained Windows desktop
-        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r win-x64 --self-contained true -o artifacts/win-x64
+        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r win-x64 --self-contained true -p:Version="$env:LUNAR_VERSION" -o artifacts/win-x64
       - name: Check executable
         shell: pwsh
         run: |
           if (!(Test-Path artifacts/win-x64/Lunar.exe)) { throw "Lunar.exe missing" }
+          $productVersion = (Get-Item artifacts/win-x64/Lunar.exe).VersionInfo.ProductVersion
+          if (!$productVersion.StartsWith($env:LUNAR_VERSION)) { throw "Lunar.exe version mismatch: $productVersion (expected $env:LUNAR_VERSION)" }
+          Write-Host "Lunar.exe version: $productVersion"
           Write-Host "Lunar.exe size: $((Get-Item artifacts/win-x64/Lunar.exe).Length) bytes"
       - name: Install Inno Setup 7
         shell: pwsh
@@ -139,13 +345,71 @@ jobs:
             $iscc = (Get-ChildItem -Path $roots -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
           }
           if (!$iscc) { throw "ISCC.exe not found" }
-          & $iscc installer/Lunar.iss
+          & $iscc "/DAppVersion=$env:LUNAR_VERSION" installer/Lunar.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
           if (!(Test-Path release/Lunar-Setup.exe)) { throw "Lunar-Setup.exe missing" }
+          $setupInfo = (Get-Item release/Lunar-Setup.exe).VersionInfo
+          $setupFileVersion = $setupInfo.FileVersion.Trim()
+          $setupProductVersion = $setupInfo.ProductVersion.Trim()
+          if ($setupFileVersion -ne "$env:LUNAR_VERSION.0") { throw "Setup file version mismatch: '$setupFileVersion'" }
+          if ($setupProductVersion -ne $env:LUNAR_VERSION) { throw "Setup product version mismatch: '$setupProductVersion'" }
           $hash = (Get-FileHash release/Lunar-Setup.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  Lunar-Setup.exe" | Set-Content -Encoding ascii release/Lunar-Setup.exe.sha256
           $expected = (Get-Content release/Lunar-Setup.exe.sha256 -Raw).Trim()
           if ($expected -ne "$hash  Lunar-Setup.exe") { throw "Windows setup checksum verification failed" }
+      - name: Smoke-test Windows setup install, upgrade and removal
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path "release/Lunar-Setup.exe").Path
+          $installDir = Join-Path $env:RUNNER_TEMP "LunarSmokeTest"
+          $userData = Join-Path $env:LOCALAPPDATA "Lunar"
+          $sentinel = Join-Path $userData "installer-upgrade-smoke-test.txt"
+          New-Item -ItemType Directory -Force -Path $userData | Out-Null
+          Set-Content -Path $sentinel -Value "keep-this-user-data"
+
+          $arguments = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir")
+          $firstInstall = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          if ($firstInstall.ExitCode -ne 0) { throw "First Lunar setup failed: $($firstInstall.ExitCode)" }
+
+          $appExe = Join-Path $installDir "Lunar.exe"
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Lunar.lnk"
+          $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B1A34D19-7A80-4D7B-8B68-5A1D4B89C1F2}_is1"
+          if (!(Test-Path $appExe)) { throw "Lunar.exe missing after setup." }
+          if (!(Test-Path $uninstaller)) { throw "Inno Setup uninstaller missing." }
+          if (!(Test-Path $startMenu)) { throw "Lunar Start Menu shortcut missing." }
+          if (!(Test-Path $uninstallKey)) { throw "Lunar uninstall registration missing." }
+
+          $versionCheck = Start-Process -FilePath $appExe -ArgumentList @("--version") -Wait -PassThru
+          if ($versionCheck.ExitCode -ne 0) {
+            throw "Installed Lunar version check failed: $($versionCheck.ExitCode)"
+          }
+
+          # Verify the installed GUI remains alive after its first-render/startup window.
+          $guiProcess = Start-Process -FilePath $appExe -PassThru
+          Start-Sleep -Seconds 10
+          $guiProcess.Refresh()
+          if ($guiProcess.HasExited) {
+            $log = Join-Path $userData "lunar.log"
+            if (Test-Path $log) { Get-Content $log -Tail 80 }
+            throw "Installed Lunar GUI exited during startup. The setup test only passed its command-line check."
+          }
+          Stop-Process -Id $guiProcess.Id -Force
+          Wait-Process -Id $guiProcess.Id -ErrorAction SilentlyContinue
+
+          $upgrade = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0) { throw "Lunar in-place upgrade failed: $($upgrade.ExitCode)" }
+          if (!(Test-Path $appExe)) { throw "Lunar.exe missing after in-place upgrade." }
+          if ((Get-Content $sentinel -Raw).Trim() -ne "keep-this-user-data") {
+            throw "Lunar upgrade modified user data outside the installation directory."
+          }
+
+          $remove = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Lunar silent uninstall failed: $($remove.ExitCode)" }
+          if (Test-Path $appExe) { throw "Lunar application files remain after uninstall." }
+          if (Test-Path $uninstallKey) { throw "Lunar uninstall registration remains after uninstall." }
+          if (!(Test-Path $sentinel)) { throw "Lunar uninstall removed user data." }
+          Remove-Item -Path $userData -Recurse -Force
       - name: Upload Windows setup
         uses: actions/upload-artifact@v4
         with:
@@ -163,13 +427,34 @@ jobs:
 
 
   publish-release:
-    name: Publish signed-off GitHub release assets
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Publish verified GitHub release assets
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/fix/lunar-audit' && contains(github.event.head_commit.message, '[publish-release]'))
     needs: [build-windows, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - name: Validate release tag and project version
+        id: release_meta
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          project_version="$(sed -n 's#.*<Version>\([^<]*\)</Version>.*#\1#p' desktop/Lunar.Desktop.csproj | head -n 1)"
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            release_tag="$REF_NAME"
+          else
+            [[ "$REF_NAME" == "fix/lunar-audit" && "$HEAD_MESSAGE" == *"[publish-release]"* ]]
+            release_tag="v$project_version"
+          fi
+          [[ "$release_tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "${release_tag#v}" == "$project_version" ]]
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "Publishing verified Lunar release $release_tag"
       - name: Download Windows setup artifact
         uses: actions/download-artifact@v4
         with:
@@ -194,8 +479,9 @@ jobs:
       - name: Publish release and attach verified packages
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Lunar ${{ github.ref_name }}
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: Lunar ${{ steps.release_meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
@@ -212,34 +498,97 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Determine Lunar version
+        shell: bash
+        run: |
+          set -euo pipefail
+          resolve_lunar_version() {
+            local ref_type="$1" ref_name="$2" project_version="$3"
+            if [[ "$ref_type" == "tag" ]]; then
+              if [[ ! "$ref_name" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then echo "Release tag must use vX.Y.Z: $ref_name" >&2; return 1; fi
+              printf '%s.%s.%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+              return 0
+            fi
+            if [[ ! "$project_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then echo "Project Version property must use X.Y.Z: $project_version" >&2; return 1; fi
+            printf '%s\n' "$project_version"
+          }
+          test "$(resolve_lunar_version tag v9.8.7 1.0.0)" = "9.8.7"
+          test "$(resolve_lunar_version branch rebuild/lunar-platform-v2 3.4.5)" = "3.4.5"
+          project_version="$(dotnet msbuild desktop/Lunar.Desktop.csproj -getProperty:Version | tail -n 1 | tr -d '\r')"
+          version="$(resolve_lunar_version "$GITHUB_REF_TYPE" "$GITHUB_REF_NAME" "$project_version")"
+          echo "LUNAR_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Building Lunar version $version"
       - name: Check NuGet dependencies for known vulnerabilities
         run: dotnet list desktop/Lunar.Desktop.csproj package --vulnerable --include-transitive
       - name: Publish self-contained Linux desktop
-        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r linux-x64 --self-contained true -o artifacts/linux-x64
+        run: dotnet publish desktop/Lunar.Desktop.csproj -c Release -r linux-x64 --self-contained true -p:Version="$LUNAR_VERSION" -o artifacts/linux-x64
       - name: Check executable
         run: |
           test -x artifacts/linux-x64/Lunar
           file artifacts/linux-x64/Lunar
-      - name: Install RPM build tools
+      - name: Build, install and smoke-test RPM inside Fedora 44
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y rpm
-      - name: Build and verify RPM package
-        run: |
-          mkdir -p "$HOME/rpmbuild"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-          tar -czf "$HOME/rpmbuild/SOURCES/lunar-2.0.0.tar.gz" -C artifacts/linux-x64 .
-          cp desktop/packaging/lunar.desktop "$HOME/rpmbuild/SOURCES/lunar.desktop"
-          cp desktop/packaging/lunar.svg "$HOME/rpmbuild/SOURCES/lunar.svg"
-          rpmbuild -bb --define "_topdir $HOME/rpmbuild" desktop/packaging/lunar.spec
+          set -euo pipefail
           mkdir -p release
-          find "$HOME/rpmbuild/RPMS" -name '*.rpm' -exec cp {} release/ \;
-          test -n "$(find release -name '*.rpm' -print -quit)"
-          sha256sum release/*.rpm | sed 's#release/##' > release/SHA256SUMS
-          (cd release && sha256sum --check SHA256SUMS)
-          rpm --checksig release/*.rpm
-          rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}' release/*.rpm
-          rpm -qpl release/*.rpm | grep -Fxq '/usr/share/applications/lunar.desktop'
-          rpm -qpl release/*.rpm | grep -Fxq '/opt/lunar/Lunar'
+          docker run --rm -e LUNAR_VERSION="$LUNAR_VERSION" -v "$PWD:/work" -w /work fedora:44 bash -lc '
+            set -euo pipefail
+            dnf -y install rpm-build rpm-sign tar gzip findutils coreutils
+            TOP="$HOME/rpmbuild"
+            mkdir -p "$TOP"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+            VERSION="$LUNAR_VERSION"
+            sed "s/^Version:.*/Version:        $VERSION/; s#^Source0:.*#Source0:        lunar-$VERSION.tar.gz#" desktop/packaging/lunar.spec > "$TOP/SPECS/lunar.spec"
+            tar -czf "$TOP/SOURCES/lunar-$VERSION.tar.gz" -C artifacts/linux-x64 .
+            cp desktop/packaging/lunar.desktop "$TOP/SOURCES/lunar.desktop"
+            cp desktop/packaging/lunar.svg "$TOP/SOURCES/lunar.svg"
+            rpmbuild -bb --define "_topdir $TOP" "$TOP/SPECS/lunar.spec"
+            find "$TOP/RPMS" -name "*.rpm" -exec cp {} release/ \;
+            test -n "$(find release -name "*.rpm" -print -quit)"
+            rpm --checksig release/*.rpm
+            if rpm -qpR release/*.rpm | grep -q "liblttng-ust.so.0"; then
+              echo "RPM unexpectedly requires liblttng-ust.so.0"
+              exit 1
+            fi
+            rpm -qpl release/*.rpm > release/rpm-file-list.txt
+            for forbidden in libcoreclrtraceptprovider.so createdump libmscordbi.so libmscordaccore.so; do
+              if grep -Fq "/$forbidden" release/rpm-file-list.txt; then
+                echo "Optional .NET diagnostics file must not ship: $forbidden"
+                exit 1
+              fi
+            done
+            windows_only_files="$(grep -E "/(Avalonia[.]Win32[^/]*|System[.]Windows[.][^/]*|Microsoft[.]Win32[.][^/]*)[.]dll$" release/rpm-file-list.txt | grep -v "/Microsoft[.]Win32[.]Primitives[.]dll$" || true)"
+            if test -n "$windows_only_files"; then
+              echo "Windows-only managed assemblies unexpectedly included in RPM:"
+              echo "$windows_only_files"
+              exit 1
+            fi
+            rpm_version="$(rpm -qp --qf "%{VERSION}" release/*.rpm)"
+            test "$rpm_version" = "$LUNAR_VERSION"
+            rpm -qp --qf "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}" release/*.rpm
+            grep -Fxq "/usr/share/applications/lunar.desktop" release/rpm-file-list.txt
+            grep -Fxq "/opt/lunar/Lunar" release/rpm-file-list.txt
+            echo "Installing the freshly built RPM and resolving all dependencies inside Fedora 44"
+            dnf -y install release/*.rpm xorg-x11-server-Xvfb xorg-x11-xauth
+            installed_version="$(lunar --version)"
+            test "$installed_version" = "Lunar $LUNAR_VERSION"
+            echo "Installed Lunar version command passed: $installed_version"
+
+            echo "Starting Lunar GUI under a virtual X11 display"
+            set +e
+            timeout --signal=TERM --kill-after=3s 12s xvfb-run -a /opt/lunar/Lunar > /tmp/lunar-gui-smoke.log 2>&1
+            gui_status=$?
+            set -e
+            if test "$gui_status" -ne 124; then
+              cat /tmp/lunar-gui-smoke.log
+              echo "===== Lunar diagnostic log ====="
+              cat /root/.local/share/Lunar/lunar.log || true
+              echo "===== End Lunar diagnostic log ====="
+              echo "Lunar GUI did not remain open (exit code: $gui_status)"
+              exit 1
+            fi
+            echo "Lunar GUI stayed alive for the 12-second startup smoke test."
+          '
+          (cd release && sha256sum *.rpm > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Upload RPM
         uses: actions/upload-artifact@v4
         with:
