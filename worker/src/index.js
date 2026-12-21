@@ -987,9 +987,6 @@ async function handleApi(request, env) {
     if (manifest.status === "published" && (!manifest.developer || !manifest.graphics.icon)) {
       return json({ error: "Per pubblicare sono obbligatori sviluppatore e icona. Carica anche almeno un pacchetto EXE o RPM e associalo alla piattaforma corretta." }, 400);
     }
-    if (manifest.status === "published" && (!manifest.developer || !manifest.graphics.icon)) {
-      return json({ error: "Per pubblicare sono obbligatori sviluppatore e icona. Carica anche almeno un pacchetto EXE o RPM e associalo alla piattaforma corretta." }, 400);
-    }
     if (!isSafeManifest(manifest)) return json({ error: "Verifica versione SemVer, categoria ammessa, descrizione breve, dimensioni in byte, architetture uniche, URL HTTPS e SHA-256." }, 400);
     if (manifest.status === "published") {
       const availabilityError = await platformAvailabilityError(manifest, env, id);

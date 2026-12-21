@@ -118,6 +118,12 @@ test("local development example contains only empty secret names, never placehol
   assert.doesNotMatch(example, /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|token-with-|replace-with-/i);
 });
 
+test("published metadata guard is applied once on create and shared by create/update validation", async () => {
+  const source = await read("../src/index.js");
+  assert.match(source, /if \(m\.status === "published" && \(!m\.developer \|\| !m\.graphics\.icon\)\) return false;/);
+  assert.equal((source.match(/if \(manifest\.status === "published" && \(!manifest\.developer \|\| !manifest\.graphics\.icon\)\)/g) || []).length, 1);
+});
+
 test("website source keeps scripts and styles external and has responsive/reduced-motion tokens", async () => {
   const html = await read("../website/index.html");
   assert.equal((html.match(/<script\b[^>]*src=/gi) || []).length, 1);
