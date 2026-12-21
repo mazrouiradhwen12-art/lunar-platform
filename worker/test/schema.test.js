@@ -156,11 +156,11 @@ test("website source keeps scripts and styles external and has responsive/reduce
 
 test("desktop Store uses a light Apple-inspired shell and a catalog-driven discovery banner", async () => {
   const main = await read("../desktop/MainWindow.cs");
-  assert.match(main, /Background = Brushes\\.White;/);
-  assert.match(main, /private Control CreateStoreHero\\(TextBox search\\)/);
-  assert.match(main, /Text = "Scopri qualcosa di nuovo\\."/);
-  assert.match(main, /var featuredApps = _catalog\\.Take\\(3\\)\\.ToList\\(\\);/);
-  assert.match(main, /Background = Brush\\.Parse\\("#0071E3"\\)/);
-  assert.match(main, /item\\.Value\\.Background = active \\? Brush\\.Parse\\("#EEF5FF"\\)/);
-  assert.match(main, /explore\\.Click \\+= \\(_, _\\) => search\\.Focus\\(\\);/);
+  assert.ok(main.includes("Background = Brushes.White;"));
+  assert.ok(main.includes("private Control CreateStoreHero(TextBox search)"));
+  assert.ok(main.includes('Text = "Scopri qualcosa di nuovo."'));
+  assert.ok(main.includes("var featuredApps = _catalog.Take(3).ToList();"));
+  assert.ok(main.includes('Background = Brush.Parse("#0071E3")'));
+  assert.ok(main.includes('item.Value.Background = active ? Brush.Parse("#EEF5FF")'));
+  assert.ok(main.includes("explore.Click += (_, _) => search.Focus();"));
 });
