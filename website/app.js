@@ -322,6 +322,57 @@
     }
     return icon;
   }
+  function renderStoreHero() {
+    const root = $("#storeHeroApps");
+    if (!root) return;
+    root.replaceChildren();
+
+    const count = $("#storeHeroCount");
+    if (count) {
+      count.textContent = apps.length
+        ? apps.length + (apps.length === 1 ? " applicazione nel catalogo" : " applicazioni nel catalogo")
+        : "Il catalogo si aggiorna automaticamente";
+    }
+
+    const featured = apps.slice(0, 3);
+    if (!featured.length) {
+      const empty = document.createElement("div");
+      empty.className = "store-hero-empty";
+      const mark = document.createElement("span");
+      mark.className = "store-hero-empty-mark";
+      mark.setAttribute("aria-hidden", "true");
+      mark.textContent = "☾";
+      const copy = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = "Il tuo prossimo strumento parte da qui";
+      const note = document.createElement("span");
+      note.textContent = "Le applicazioni pubblicate appariranno automaticamente in questa sezione.";
+      copy.append(title, note);
+      empty.append(mark, copy);
+      root.append(empty);
+      return;
+    }
+
+    featured.forEach((app, index) => {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "store-hero-app store-hero-app-" + (index + 1);
+      tile.setAttribute("aria-label", "Apri i dettagli di " + (app.title || app.name || "applicazione"));
+      tile.append(createIcon(app, "store-hero-icon"));
+
+      const copy = document.createElement("span");
+      copy.className = "store-hero-app-copy";
+      const title = document.createElement("strong");
+      title.textContent = app.title || app.name || "Applicazione";
+      const meta = document.createElement("span");
+      meta.textContent = app.category || app.developer || "Software";
+      copy.append(title, meta);
+      tile.append(copy);
+      tile.addEventListener("click", () => openDetails(app));
+      root.append(tile);
+    });
+  }
+
   function populateCategories() {
     const select = $("#categoryFilter");
     if (!select) return;
@@ -349,10 +400,12 @@
       const data = await api("/catalog", { cache: "no-store" });
       apps = Array.isArray(data.apps) ? data.apps : [];
       catalogLoaded = true;
+      renderStoreHero();
       populateCategories();
       renderStore();
       if (status) status.textContent = apps.length + (apps.length === 1 ? " applicazione pubblicata." : " applicazioni pubblicate.") + " · sincronizzato";
     } catch (error) {
+      renderStoreHero();
       if (status) status.textContent = "Catalogo non disponibile: " + (error.message || "errore di connessione.");
       if (grid) {
         grid.replaceChildren();
@@ -563,6 +616,12 @@
   $("#categoryFilter")?.addEventListener("change", renderStore);
   $("#storeFilter")?.addEventListener("change", renderStore);
   $("#storeRefresh")?.addEventListener("click", () => loadCatalog(true));
+  $("#storeHeroExplore")?.addEventListener("click", () => {
+    const target = $("#storeCatalog");
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    target?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    $("#storeSearch")?.focus({ preventScroll: true });
+  });
 
   function openDetails(app) {
     activeApp = app;

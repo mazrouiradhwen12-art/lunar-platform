@@ -7,8 +7,8 @@
   <meta name="description" content="Lunar è un Software Center per Windows, Fedora e Nobara. Scopri, installa e aggiorna le tue applicazioni da un unico posto.">
   <title>Lunar — Il tuo software, in un solo posto</title>
   <link rel="icon" href="/assets/lunar-mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=6">
-  <script src="/app.js?v=6" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=7">
+  <script src="/app.js?v=7" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Salta al contenuto</a>
@@ -81,10 +81,36 @@
 
     <section class="page" id="page-store" data-page="store">
       <div class="container store-page">
-        <div class="page-heading-row"><div><p class="eyebrow">LUNAR SOFTWARE CENTER</p><h1>Esplora le applicazioni.</h1><p class="body-copy">Catalogo collegato al servizio Lunar.</p></div><div class="system-summary" id="systemSummary">Sistema rilevato: …</div></div>
-        <div class="store-toolbar"><input id="storeSearch" type="search" placeholder="Cerca applicazioni…" aria-label="Cerca applicazioni"><select id="categoryFilter" aria-label="Filtra categoria"><option value="">Tutte le categorie</option></select><select id="storeFilter" aria-label="Filtra disponibilità"><option value="all">Tutte</option><option value="available">Disponibili per me</option><option value="favorites">Preferiti</option></select></div>
-        <p class="store-status" id="storeStatus" aria-live="polite">Caricamento catalogo…</p>
-        <div class="store-grid" id="storeGrid"></div>
+        <section class="store-hero" aria-labelledby="storeHeroTitle">
+          <div class="store-hero-copy">
+            <p class="store-hero-eyebrow">LUNAR · SOFTWARE STORE</p>
+            <h2 id="storeHeroTitle">Scopri qualcosa di nuovo.</h2>
+            <p>App utili per creare, lavorare e divertirti. Un catalogo semplice, aggiornato automaticamente e pensato per il tuo computer.</p>
+            <div class="store-hero-actions">
+              <button class="button store-hero-button" id="storeHeroExplore" type="button">Esplora il catalogo <span aria-hidden="true">→</span></button>
+              <span class="store-hero-count" id="storeHeroCount">Catalogo in aggiornamento</span>
+            </div>
+          </div>
+          <div class="store-hero-art" aria-label="Applicazioni in evidenza">
+            <div class="store-hero-orb store-hero-orb-one" aria-hidden="true"></div>
+            <div class="store-hero-orb store-hero-orb-two" aria-hidden="true"></div>
+            <div class="store-hero-apps" id="storeHeroApps"></div>
+          </div>
+        </section>
+
+        <div class="store-catalog" id="storeCatalog">
+          <div class="page-heading-row">
+            <div><p class="eyebrow">IL CATALOGO</p><h1>Tutte le applicazioni.</h1><p class="body-copy">Cerca per nome, categoria o sviluppatore e controlla la compatibilità con il tuo sistema.</p></div>
+            <div class="system-summary" id="systemSummary">Sistema rilevato: …</div>
+          </div>
+          <div class="store-toolbar">
+            <input id="storeSearch" type="search" placeholder="Cerca per nome, categoria o sviluppatore…" aria-label="Cerca applicazioni">
+            <select id="categoryFilter" aria-label="Filtra categoria"><option value="">Tutte le categorie</option></select>
+            <select id="storeFilter" aria-label="Filtra disponibilità"><option value="all">Tutte le app</option><option value="available">Disponibili per me</option><option value="favorites">Preferiti</option></select>
+          </div>
+          <p class="store-status" id="storeStatus" aria-live="polite">Caricamento catalogo…</p>
+          <div class="store-grid" id="storeGrid"></div>
+        </div>
       </div>
     </section>
 
