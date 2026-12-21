@@ -30,6 +30,7 @@ test("production and staging route API, download and media requests through the 
 test("desktop and website Store use the same visual palette, radii and spacing scale", async () => {
   const tokens = await read("../desktop/LunarDesignTokens.cs");
   const css = await read("../website/styles.css");
+  const cssLower = css.toLowerCase();
   for (const [name, value] of [
     ["Ink", "#20242A"],
     ["Muted", "#6D7580"],
@@ -42,7 +43,7 @@ test("desktop and website Store use the same visual palette, radii and spacing s
     ["SurfaceRaised", "#F6F8FA"]
   ]) {
     assert.match(tokens, new RegExp(name + " = \\"" + value + "\\\""));
-    assert.ok(css.includes(value), "Website palette must include " + name);
+    assert.ok(cssLower.includes(value.toLowerCase()), "Website palette must include " + name);
   }
   assert.match(tokens, /RadiusCard = 12/);
   assert.match(tokens, /RadiusControl = 9/);
