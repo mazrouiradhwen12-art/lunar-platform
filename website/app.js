@@ -2,7 +2,7 @@
   "use strict";
   const API = "/api";
   const $ = (selector, root = document) => root.querySelector(selector);
-  const $ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const platformNames = { windows: "Windows", linux: "Fedora / Nobara (RPM)", unsupported: "Sistema non supportato" };
   let apps = [];
   let activeApp = null;

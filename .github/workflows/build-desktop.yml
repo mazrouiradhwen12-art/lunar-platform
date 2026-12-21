@@ -61,9 +61,9 @@ jobs:
           const app = fs.readFileSync("website/app.js", "utf8");
           const worker = fs.readFileSync("worker/src/index.js", "utf8");
 
-          // The website intentionally has no public Store route; the software catalog is in the desktop app.
-          const navigationRoutes = ["home", "presentazione", "download", "installazione", "supporto"];
-          const publicRoutes = ["home", "presentazione", "download", "installazione", "supporto", "system"];
+          // The public Store was restored from the pre-removal history and uses the Worker catalog.
+          const navigationRoutes = ["home", "presentazione", "store", "download", "installazione", "supporto"];
+          const publicRoutes = ["home", "presentazione", "store", "download", "installazione", "supporto", "system"];
           for (const route of navigationRoutes) {
             assert.ok(html.includes('href="#' + route + '" data-route="' + route + '"'), "Missing navigation link: " + route);
           }
@@ -71,9 +71,14 @@ jobs:
             assert.ok(html.includes('data-page="' + route + '"'), "Missing page: " + route);
             assert.ok(app.includes('"' + route + '"'), "Missing route handling: " + route);
           }
-          assert.ok(app.includes('const publicRoutes = ["home", "presentazione", "download", "installazione", "supporto", "system"]'), "Public routes changed unexpectedly");
-          assert.ok(!html.includes('data-route="store"'), "The removed public Store route must not reappear");
-          assert.ok(!html.includes('data-page="store"'), "The removed public Store page must not reappear");
+          assert.ok(html.includes('id="page-store" data-page="store"'), "Restored Store page is required");
+          assert.ok(html.includes('id="platformModal"') && html.includes('id="detailModal"'), "Store details and platform dialogs are required");
+          assert.ok(app.includes("async function loadCatalog(force = false)"), "Store must load the current Worker catalog");
+          assert.ok(app.includes('api("/catalog"'), "Store must use /api/catalog");
+          assert.ok(app.includes("function renderStore()") && app.includes("function openDetails(app)"), "Store cards and details are required");
+          assert.ok(app.includes("function safePackageUrl(pkg, platform)") && app.includes("/download/apps/"), "Store downloads must use the Worker proxy");
+          assert.ok(app.includes("function safeStoreImageUrl(value)") && app.includes("/media/"), "Store images must use Worker media proxy");
+          assert.ok(app.includes("Non disponibile per questo sistema"), "Unavailable platform reason is required");
 
           assert.ok(html.includes('id="page-download" data-page="download"'));
           assert.ok(html.includes('id="windowsDownload"'));
