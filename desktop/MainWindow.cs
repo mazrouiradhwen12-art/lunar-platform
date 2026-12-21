@@ -28,7 +28,7 @@ public sealed class MainWindow : Window
     private readonly LocalState _state = new();
     private readonly List<LunarApp> _catalog = [];
     private readonly TextBlock _status = new() { Foreground = Brush.Parse(LunarDesignTokens.Muted), FontSize = 11 };
-    private readonly TextBlock _pageTitle = new() { FontSize = 25, FontWeight = FontWeight.Bold, Foreground = Brush.Parse(LunarDesignTokens.Ink) };
+    private readonly TextBlock _pageTitle = new() { FontSize = 23, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse(LunarDesignTokens.Ink) };
     private readonly TextBlock _pageSubtitle = new() { FontSize = 11, Foreground = Brush.Parse(LunarDesignTokens.Muted) };
     private readonly StackPanel _pageBody = new() { Spacing = LunarDesignTokens.Space4 };
     private readonly Dictionary<string, Button> _navigationButtons = new(StringComparer.OrdinalIgnoreCase);
@@ -50,7 +50,7 @@ public sealed class MainWindow : Window
         Height = 780;
         MinWidth = 860;
         MinHeight = 620;
-        Background = Brush.Parse(LunarDesignTokens.Background);
+        Background = Brushes.White;
         _configDirectory = GetConfigDirectory();
         LoadLocalState();
         LoadCatalogCache();
@@ -63,9 +63,9 @@ public sealed class MainWindow : Window
         var header = new Border
         {
             Background = Brushes.White,
-            BorderBrush = Brush.Parse(LunarDesignTokens.Line),
+            BorderBrush = Brush.Parse("#ECEFF3"),
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(28, 18),
+            Padding = new Thickness(30, 15),
             Child = CreateHeaderContent()
         };
         Grid.SetRow(header, 0);
@@ -113,21 +113,44 @@ public sealed class MainWindow : Window
             Margin = new Thickness(13, 20),
             VerticalAlignment = VerticalAlignment.Stretch
         };
-        var brand = new StackPanel { Spacing = 4, Margin = new Thickness(9, 8, 8, 25) };
-        brand.Children.Add(new TextBlock
+        var brand = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Margin = new Thickness(8, 8, 8, 25),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        brand.Children.Add(new Border
+        {
+            Width = 38,
+            Height = 38,
+            CornerRadius = new CornerRadius(12),
+            Background = Brush.Parse("#F0F3F6"),
+            Child = new TextBlock
+            {
+                Text = "☾",
+                FontSize = 22,
+                Foreground = Brush.Parse("#24364A"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        });
+        var brandText = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        brandText.Children.Add(new TextBlock
         {
             Text = "Lunar",
-            FontSize = 24,
-            FontWeight = FontWeight.Bold,
+            FontSize = 21,
+            FontWeight = FontWeight.SemiBold,
             Foreground = Brush.Parse(LunarDesignTokens.Ink)
         });
-        brand.Children.Add(new TextBlock
+        brandText.Children.Add(new TextBlock
         {
             Text = "SOFTWARE STORE",
-            FontSize = 9,
+            FontSize = 8,
             Foreground = Brush.Parse("#89939D"),
-            LetterSpacing = 1.5
+            LetterSpacing = 1.45
         });
+        brand.Children.Add(brandText);
         stack.Children.Add(brand);
         AddNavigationButton(stack, "Store");
         AddNavigationButton(stack, "Libreria");
@@ -177,9 +200,12 @@ public sealed class MainWindow : Window
             Content = "↻  Sincronizza",
             Padding = new Thickness(14, 9),
             FontSize = 11,
-            Background = Brush.Parse("#EEF4EF"),
-            Foreground = Brush.Parse("#216B45"),
-            BorderThickness = new Thickness(0),
+            Background = Brush.Parse("#0071E3"),
+            Foreground = Brushes.White,
+            BorderBrush = Brush.Parse("#0071E3"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(17, 9),
+            FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
         button.Click += async (_, _) => await LoadCatalogAsync(force: true);
@@ -191,10 +217,19 @@ public sealed class MainWindow : Window
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var title = new StackPanel
         {
-            Spacing = 5,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { _pageTitle, _pageSubtitle }
+            Spacing = 3,
+            VerticalAlignment = VerticalAlignment.Center
         };
+        title.Children.Add(new TextBlock
+        {
+            Text = "LUNAR / SOFTWARE CENTER",
+            FontSize = 8,
+            FontWeight = FontWeight.Bold,
+            Foreground = Brush.Parse("#929BA5"),
+            LetterSpacing = 1.5
+        });
+        title.Children.Add(_pageTitle);
+        title.Children.Add(_pageSubtitle);
         var sync = CreateSyncButton();
         Grid.SetColumn(sync, 1);
         grid.Children.Add(title);
@@ -224,8 +259,8 @@ public sealed class MainWindow : Window
         foreach (var item in _navigationButtons)
         {
             var active = string.Equals(item.Key, page, StringComparison.OrdinalIgnoreCase);
-            item.Value.Background = active ? Brush.Parse("#EDF5EF") : Brushes.Transparent;
-            item.Value.Foreground = active ? Brush.Parse("#176B43") : Brush.Parse("#56616D");
+            item.Value.Background = active ? Brush.Parse("#EEF5FF") : Brushes.Transparent;
+            item.Value.Foreground = active ? Brush.Parse("#006BCE") : Brush.Parse("#56616D");
         }
         _pageBody.Children.Clear();
         switch (page)
@@ -240,10 +275,6 @@ public sealed class MainWindow : Window
 
     private void BuildStore()
     {
-        _pageBody.Children.Add(Eyebrow("CATALOGO LUNAR"));
-        _pageBody.Children.Add(Heading("Trova la tua prossima app", 24));
-        _pageBody.Children.Add(Body("Le app pubblicate dal sito compaiono qui automaticamente. Il catalogo si sincronizza ogni 5 minuti mentre Lunar è aperto."));
-
         var search = new TextBox
         {
             Watermark = "Cerca app, categoria o sviluppatore…",
@@ -252,6 +283,11 @@ public sealed class MainWindow : Window
             MinWidth = 280,
             VerticalContentAlignment = VerticalAlignment.Center
         };
+
+        _pageBody.Children.Add(CreateStoreHero(search));
+        _pageBody.Children.Add(Eyebrow("IL CATALOGO"));
+        _pageBody.Children.Add(Heading("Esplora le applicazioni", 22));
+        _pageBody.Children.Add(Body("Cerca per nome, categoria o sviluppatore e controlla la compatibilità con il tuo sistema."));
         var categories = new ComboBox
         {
             ItemsSource = new[] { "Tutte le categorie" }
@@ -325,6 +361,193 @@ public sealed class MainWindow : Window
         search.TextChanged += (_, _) => RefreshResults();
         categories.SelectionChanged += (_, _) => RefreshResults();
         RefreshResults();
+    }
+
+    private Control CreateStoreHero(TextBox search)
+    {
+        var copy = new StackPanel { Spacing = 11, VerticalAlignment = VerticalAlignment.Center };
+        copy.Children.Add(new TextBlock
+        {
+            Text = "LUNAR · SOFTWARE STORE",
+            FontSize = 9,
+            FontWeight = FontWeight.Bold,
+            Foreground = Brush.Parse("#B8C9DC"),
+            LetterSpacing = 1.7
+        });
+        copy.Children.Add(new TextBlock
+        {
+            Text = "Scopri qualcosa di nuovo.",
+            FontSize = 29,
+            FontWeight = FontWeight.Bold,
+            Foreground = Brushes.White,
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 390
+        });
+        copy.Children.Add(new TextBlock
+        {
+            Text = "App utili per creare, lavorare e divertirti. Tutto quello che ti serve, in un catalogo pensato per il tuo computer.",
+            FontSize = 12,
+            Foreground = Brush.Parse("#D9E3EE"),
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 390
+        });
+
+        var explore = new Button
+        {
+            Content = "Esplora il catalogo  →",
+            Background = Brushes.White,
+            Foreground = Brush.Parse("#20344A"),
+            BorderBrush = Brushes.White,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(15, 9),
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        explore.Click += (_, _) => search.Focus();
+        copy.Children.Add(explore);
+        copy.Children.Add(new TextBlock
+        {
+            Text = _catalog.Count == 1
+                ? "1 applicazione pubblicata nel catalogo"
+                : _catalog.Count + " applicazioni pubblicate nel catalogo",
+            FontSize = 10,
+            Foreground = Brush.Parse("#B8C9DC")
+        });
+
+        var featured = new StackPanel
+        {
+            Spacing = 9,
+            Width = 300,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        featured.Children.Add(new TextBlock
+        {
+            Text = "IN PRIMO PIANO",
+            FontSize = 8,
+            FontWeight = FontWeight.Bold,
+            Foreground = Brush.Parse("#C4D2E0"),
+            LetterSpacing = 1.5,
+            Margin = new Thickness(2, 0, 0, 2)
+        });
+
+        var featuredApps = _catalog.Take(3).ToList();
+        if (featuredApps.Count == 0)
+        {
+            var emptyIcon = new Border
+            {
+                Width = 44,
+                Height = 44,
+                CornerRadius = new CornerRadius(13),
+                Background = Brush.Parse("#40556D"),
+                Child = new TextBlock
+                {
+                    Text = "☾",
+                    FontSize = 24,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            var emptyCopy = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            emptyCopy.Children.Add(new TextBlock
+            {
+                Text = "Le tue prossime app preferite",
+                FontSize = 11,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = Brushes.White
+            });
+            emptyCopy.Children.Add(new TextBlock
+            {
+                Text = "Le app pubblicate appariranno qui automaticamente.",
+                FontSize = 9,
+                Foreground = Brush.Parse("#D2DDE8"),
+                TextWrapping = TextWrapping.Wrap
+            });
+            var emptyGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("50,*") };
+            emptyGrid.Children.Add(emptyIcon);
+            Grid.SetColumn(emptyCopy, 1);
+            emptyGrid.Children.Add(emptyCopy);
+            featured.Children.Add(new Border
+            {
+                Background = Brush.Parse("#30455D"),
+                BorderBrush = Brush.Parse("#50657D"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(11),
+                Child = emptyGrid
+            });
+        }
+        else
+        {
+            foreach (var app in featuredApps)
+            {
+                var initial = string.IsNullOrWhiteSpace(app.Name) ? "L" : app.Name[..1].ToUpperInvariant();
+                var icon = new Border
+                {
+                    Width = 42,
+                    Height = 42,
+                    CornerRadius = new CornerRadius(12),
+                    Background = Brush.Parse("#F3F6FA"),
+                    ClipToBounds = true,
+                    Child = new TextBlock
+                    {
+                        Text = initial,
+                        FontSize = 16,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = Brush.Parse("#43566B"),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                _ = LoadRemoteImageIntoAsync(icon, app.Graphics.Icon);
+
+                var appCopy = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+                appCopy.Children.Add(new TextBlock
+                {
+                    Text = app.Name,
+                    FontSize = 11,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = Brushes.White,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                appCopy.Children.Add(new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(app.Category) ? "Software" : app.Category,
+                    FontSize = 9,
+                    Foreground = Brush.Parse("#D2DDE8"),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+
+                var tileGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("50,*") };
+                tileGrid.Children.Add(icon);
+                Grid.SetColumn(appCopy, 1);
+                tileGrid.Children.Add(appCopy);
+                featured.Children.Add(new Border
+                {
+                    Background = Brush.Parse("#30455D"),
+                    BorderBrush = Brush.Parse("#50657D"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(12),
+                    Padding = new Thickness(10),
+                    Child = tileGrid
+                });
+            }
+        }
+
+        var bannerLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,300") };
+        bannerLayout.Children.Add(copy);
+        Grid.SetColumn(featured, 1);
+        bannerLayout.Children.Add(featured);
+        return new Border
+        {
+            Background = Brush.Parse("#1F3045"),
+            BorderBrush = Brush.Parse("#314A65"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(18),
+            Padding = new Thickness(25, 23),
+            Child = bannerLayout
+        };
     }
 
     private void BuildLibrary()
@@ -517,7 +740,7 @@ public sealed class MainWindow : Window
             : !valid ? "PACCHETTO DA VERIFICARE"
             : "INSTALLA PER " + (platform == "windows" ? "WINDOWS" : "FEDORA / NOBARA");
         var install = AsyncButton(installLabel, () => InstallAppAsync(app),
-            valid ? "#167B49" : "#92999D", valid);
+            valid ? "#0071E3" : "#92999D", valid);
         install.MinWidth = 190;
         actions.Children.Add(install);
         actions.Children.Add(ActionButton("Dettagli", () => OpenDetails(app), "#F1F4F5", true, "#35413B"));
@@ -611,7 +834,7 @@ public sealed class MainWindow : Window
             stack.Children.Add(commands);
             stack.Children.Add(ActionButton("Apri guida completa sul sito", () => Process.Start(new ProcessStartInfo { FileName = WorkerApiConfiguration.BaseUri + "#installazione", UseShellExecute = true }), "#26313D"));
         }
-        stack.Children.Add(AsyncButton("Installa", () => InstallAppAsync(app), "#167B49"));
+        stack.Children.Add(AsyncButton("Installa", () => InstallAppAsync(app), "#0071E3"));
         var detail = new Window
         {
             Title = app.Name,
