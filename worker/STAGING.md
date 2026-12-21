@@ -92,6 +92,33 @@ NODE_OPTIONS="--dns-result-order=ipv4first" npm run deploy:staging
 
 Entrambi gli script nel `package.json` puntano a `wrangler.staging.jsonc`. Il secondo distribuisce il Worker `lunar-staging`, non `quiet-pine-4913`. Leggi l'URL `workers.dev` restituito dal deploy: il sottodominio dipende dall'account Cloudflare e non va indovinato.
 
+## 7. Smoke test HTTP reale (senza mock)
+
+Dopo il deploy, imposta l'URL staging esattamente come mostrato da Wrangler e verifica l'app di prova già pubblicata:
+
+```bash
+cd "$HOME/Lunar-audit-work/worker"
+export NODE_OPTIONS="--dns-result-order=ipv4first"
+LUNAR_STAGING_URL="https://lunar-staging.<account-subdomain>.workers.dev" \
+LUNAR_TEST_APP_ID="test-app" \
+LUNAR_TEST_PLATFORM="rpm" \
+node --test test/staging.integration.test.js
+```
+
+Questo test chiama il Worker staging reale: health/D1, CSP, 401 per POST/PUT/DELETE anonimi, catalogo, icona via `/media`, pacchetto via `/download/apps` e Range `206 bytes 0-0`. Non usa mock di GitHub o D1.
+
+Per scaricare l'intero pacchetto di test e confrontare il checksum SHA-256 con quello del catalogo (il download può essere di decine di MB), aggiungi:
+
+```bash
+LUNAR_VERIFY_FULL_SHA256=1 \
+LUNAR_STAGING_URL="https://lunar-staging.<account-subdomain>.workers.dev" \
+LUNAR_TEST_APP_ID="test-app" \
+LUNAR_TEST_PLATFORM="rpm" \
+node --test test/staging.integration.test.js
+```
+
+Per una postazione Windows usa `LUNAR_TEST_PLATFORM="windows"`. Per un controllo rapido non viene scaricato l'intero pacchetto; il test Range legge soltanto il primo byte.
+
 ## 6. Smoke test staging
 
 Sostituisci l'URL con quello mostrato da Wrangler:
