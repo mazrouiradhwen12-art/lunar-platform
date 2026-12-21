@@ -581,8 +581,8 @@
     const compatibility = app.compatibility || {};
     const section = document.createElement("section");
     section.className = "detail-section";
-    const heading = document.createElement("h3");
-    heading.textContent = "Compatibilità";
+    const compatibilityHeading = document.createElement("h3");
+    compatibilityHeading.textContent = "Compatibilità";
     const list = document.createElement("ul");
     for (const [label, key] of [["Windows", "windows"], ["Fedora", "fedora"], ["Nobara", "nobara"]]) {
       const entry = compatibility[key] || {};
@@ -592,7 +592,7 @@
         + (Array.isArray(entry.architectures) && entry.architectures.length ? " · " + entry.architectures.join(", ") : "");
       list.append(item);
     }
-    section.append(heading, list);
+    section.append(compatibilityHeading, list);
     root.append(section);
 
     const packages = app.packages || {};
