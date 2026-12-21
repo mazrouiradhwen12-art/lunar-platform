@@ -198,7 +198,6 @@ public sealed class MainWindow : Window
         var button = new Button
         {
             Content = "↻  Sincronizza",
-            Padding = new Thickness(14, 9),
             FontSize = 11,
             Background = Brush.Parse("#0071E3"),
             Foreground = Brushes.White,
