@@ -190,3 +190,7 @@
  .editor-intro,.upload-toolbar,.existing-asset-row{background:#0d1117;border-color:var(--line)}
 }
 @media(prefers-reduced-motion:reduce){.store-skeleton{animation:none;background:var(--surface-raised)}}
+
+/* Minimum touch target for all interactive controls, including compact admin actions. */
+button,input,select,textarea{min-height:44px}
+.admin-actions button,.release-assets button,.admin-tab,.mobile-menu{min-height:44px}
