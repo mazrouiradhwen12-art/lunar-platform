@@ -263,6 +263,25 @@
   function appPreference(app) {
     return appPlatforms[app.id] || globalPlatform;
   }
+  function effectivePlatform(app) {
+    const preferred = appPreference(app);
+    const candidates = preferred === "windows"
+      ? ["windows", "linux"]
+      : preferred === "linux"
+        ? ["linux", "windows"]
+        : ["windows", "linux"];
+    return candidates.find(platform => platformPackage(app, platform)) || preferred;
+  }
+  function availabilitySummary(app, preferred, selected) {
+    if (platformPackage(app, selected)) {
+      if (selected !== preferred) {
+        const preferredLabel = platformNames[preferred] || "il sistema rilevato";
+        return "Non disponibile per " + preferredLabel + ". Pacchetto disponibile per " + platformNames[selected] + ".";
+      }
+      return availabilityReason(app, selected);
+    }
+    return "Non disponibile per questo sistema: " + availabilityReason(app, preferred);
+  }
   function availabilityReason(app, platform) {
     if (platform === "unsupported") return "Il browser non riconosce un sistema desktop supportato.";
     const compatibility = app.compatibility || {};
@@ -371,7 +390,7 @@
       if (query && !searchable.includes(query)) return false;
       if (category && app.category !== category) return false;
       if (filter === "favorites" && !favorites.has(app.id)) return false;
-      if (filter === "available" && !platformPackage(app, appPreference(app))) return false;
+      if (filter === "available" && !platformPackage(app, effectivePlatform(app))) return false;
       return true;
     });
     grid.replaceChildren();
@@ -428,7 +447,8 @@
     description.textContent = app.shortDescription || app.description || "Nessuna descrizione disponibile.";
     card.append(description);
 
-    const platform = appPreference(app);
+    const preferred = appPreference(app);
+    const platform = effectivePlatform(app);
     const pkg = platformPackage(app, platform);
     const footer = document.createElement("div");
     footer.className = "app-card-footer";
@@ -464,9 +484,7 @@
 
     const availability = document.createElement("p");
     availability.className = "app-availability";
-    availability.textContent = pkg
-      ? availabilityReason(app, platform)
-      : "Non disponibile per questo sistema: " + availabilityReason(app, platform);
+    availability.textContent = availabilitySummary(app, preferred, platform);
     card.append(availability);
 
     const alternative = document.createElement("button");
@@ -704,7 +722,8 @@
 
     const actions = document.createElement("div");
     actions.className = "modal-actions";
-    const platform = appPreference(app);
+    const preferred = appPreference(app);
+    const platform = effectivePlatform(app);
     const pkg = platformPackage(app, platform);
     if (pkg) {
       const link = document.createElement("a");
@@ -713,10 +732,16 @@
       link.download = pkg.fileName;
       link.textContent = "Scarica per " + platformNames[platform];
       actions.append(link);
+      if (platform !== preferred) {
+        const note = document.createElement("p");
+        note.className = "app-availability";
+        note.textContent = availabilitySummary(app, preferred, platform);
+        actions.append(note);
+      }
     } else {
       const unavailable = document.createElement("p");
       unavailable.className = "app-availability";
-      unavailable.textContent = "Non disponibile per questo sistema: " + availabilityReason(app, platform);
+      unavailable.textContent = availabilitySummary(app, preferred, platform);
       actions.append(unavailable);
     }
     const alternative = document.createElement("button");
