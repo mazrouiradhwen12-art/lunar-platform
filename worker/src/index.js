@@ -455,6 +455,28 @@ async function packageReferenceStatements(env, appId, manifest, platformOnly = "
   }
   return statements;
 }
+function imageAssetReferencedByManifest(manifest, file) {
+  const tag = String(file.release_tag || "");
+  const name = String(file.file_name || "");
+  if (!tag || !name) return false;
+  const graphics = manifest?.graphics || {};
+  const values = [
+    graphics.icon, graphics.banner, graphics.cover,
+    ...(Array.isArray(graphics.screenshots) ? graphics.screenshots : [])
+  ].filter(value => typeof value === "string" && value.length > 0);
+  return values.some(value => {
+    try {
+      const parts = new URL(value).pathname.split("/").filter(Boolean).map(decodeURIComponent);
+      for (let i = 0; i < parts.length - 2; i++) {
+        if (parts[i] === "media" && parts[i + 1] === tag && parts[i + 2] === name) return true;
+        if (parts[i] === "releases" && parts[i + 1] === "download"
+          && parts[i + 2] === tag && parts[i + 3] === name) return true;
+      }
+    } catch {}
+    return false;
+  });
+}
+
 async function platformAvailabilityError(manifest, env, appId) {
   if (manifest.compatibility.windows.available) {
     const pkg = manifest.packages.windows || {};
@@ -1037,6 +1059,27 @@ async function handleApi(request, env) {
     const assetId = Number(row.github_asset_id);
     if (!Number.isSafeInteger(assetId) || assetId < 1) {
       return json({ error: "ID asset GitHub non valido: eliminazione bloccata." }, 409);
+    }
+    if (row.file_kind === "image") {
+      let appRows;
+      try {
+        appRows = await env.DB.prepare("SELECT manifest_json FROM lunar_apps_v2").all();
+        if (!Array.isArray(appRows?.results)) {
+          return json({ error: "Riferimenti alle immagini non verificabili. Eliminazione bloccata per sicurezza." }, 503);
+        }
+      } catch {
+        return json({ error: "Impossibile verificare le immagini in uso. Eliminazione bloccata per sicurezza." }, 503);
+      }
+      for (const app of appRows.results) {
+        let manifest;
+        try { manifest = JSON.parse(app.manifest_json || "{}"); }
+        catch {
+          return json({ error: "Un manifest applicazione non è leggibile. Eliminazione bloccata per sicurezza." }, 503);
+        }
+        if (imageAssetReferencedByManifest(manifest, row)) {
+          return json({ error: "Immagine collegata a un'applicazione. Scollega o sostituisci prima l'icona, il banner o lo screenshot." }, 409);
+        }
+      }
     }
     if (row.file_kind !== "image") {
       let linkedReference;

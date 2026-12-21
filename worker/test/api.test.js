@@ -73,6 +73,9 @@ class FakeD1 {
             .map(row => ({ manifest_json: row.manifest_json }));
           return { results: db.catalogApps.length ? db.catalogApps : publishedFromRows };
         }
+        if (sql.includes("SELECT manifest_json FROM lunar_apps_v2")) {
+          return { results: [...db.appRows.values()].map(row => ({ manifest_json: row.manifest_json })) };
+        }
         return { results: [] };
       },
       async run() {
@@ -796,6 +799,43 @@ test("admin file dashboard returns D1 registry metadata", async () => {
   const data = await response.json();
   assert.equal(data.files[0].file_name, "demo.rpm");
   assert.equal(data.files[0].download_count, 12);
+});
+
+test("image deletion is blocked when a draft or published app references its media URL", async () => {
+  const image = {
+    id: "image-file-id",
+    github_repository: "mazrouiradhwen12-art/lunar-apps",
+    release_tag: "lunar-media",
+    github_asset_id: 818,
+    file_name: "test-app-icon.png",
+    content_type: "image/png",
+    file_kind: "image",
+    platform: null,
+    size_bytes: 4096,
+    sha256: "c".repeat(64),
+    app_id: null,
+    status: "active"
+  };
+  const manifest = {
+    id: "test-app",
+    name: "Test App",
+    graphics: { icon: "https://lunar.example/media/lunar-media/test-app-icon.png" }
+  };
+  const env = createEnv({
+    fileRows: [image],
+    appRows: [{ id: "test-app", status: "draft", manifest_json: JSON.stringify(manifest) }]
+  });
+  const cookie = await login(env);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("Image must not be deleted while referenced."); };
+  try {
+    const response = await worker.fetch(new Request("https://lunar.example/api/admin/files/image-file-id", {
+      method: "DELETE", headers: { Origin: "https://lunar.example", Cookie: cookie }
+    }), env);
+    assert.equal(response.status, 409);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("file deletion is blocked when a published manifest references its D1 fileId", async () => {
