@@ -131,7 +131,7 @@ Per verificare anche la sessione admin, le release e i riferimenti D1 dei pacche
 
 ```bash
 read -r -s -p "ADMIN_TOKEN staging: " LUNAR_STAGING_ADMIN_TOKEN
-printf '\\n'
+printf '\n'
 export LUNAR_STAGING_ADMIN_TOKEN
 LUNAR_STAGING_URL="https://lunar-staging.mazroui-radhwen12.workers.dev" \\
 LUNAR_TEST_APP_ID="test-app" \\
