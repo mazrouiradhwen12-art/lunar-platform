@@ -126,6 +126,22 @@ node --test test/staging.integration.test.js
 
 Questo test chiama il Worker staging reale: health/D1, CSP, 401 per POST/PUT/DELETE anonimi, catalogo, icona via `/media`, pacchetto via `/download/apps` e Range `206 bytes 0-0`. Non usa mock di GitHub o D1.
 
+
+Per verificare anche la sessione admin, le release e i riferimenti D1 dei pacchetti/immagini, inserisci l'ADMIN_TOKEN staging in un prompt nascosto e rilancia:
+
+```bash
+read -r -s -p "ADMIN_TOKEN staging: " LUNAR_STAGING_ADMIN_TOKEN
+printf '\\n'
+export LUNAR_STAGING_ADMIN_TOKEN
+LUNAR_STAGING_URL="https://lunar-staging.mazroui-radhwen12.workers.dev" \\
+LUNAR_TEST_APP_ID="test-app" \\
+LUNAR_TEST_PLATFORM="rpm" \\
+node --test test/staging.integration.test.js
+unset LUNAR_STAGING_ADMIN_TOKEN
+```
+
+Questo secondo test salva su D1 lo stesso manifest di `test-app` (senza cambiare i suoi campi), verifica la lettura delle release con il PAT read-only e conferma che i DELETE di un pacchetto e di un'immagine collegati rispondano HTTP 409. Il valore admin viene letto in memoria dal processo locale e non viene scritto nei log.
+
 Per scaricare l'intero pacchetto di test e confrontare il checksum SHA-256 con quello del catalogo (il download può essere di decine di MB), aggiungi:
 
 ```bash
