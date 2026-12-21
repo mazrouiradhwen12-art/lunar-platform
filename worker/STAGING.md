@@ -21,7 +21,7 @@ Dalla cartella `worker/` del ramo aggiornato:
 NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler whoami
 ```
 
-Deve mostrare l'account Cloudflare corretto. Se Wrangler non è autenticato, esegui `npx wrangler login` e ripeti il controllo.
+Deve mostrare l'account Cloudflare corretto. Se Wrangler non è autenticato, esegui `NODE_OPTIONS="--dns-result-order=ipv4first" npx wrangler login` e ripeti il controllo.
 
 ## 2. Crea o riutilizza il D1 staging
 
@@ -92,6 +92,25 @@ NODE_OPTIONS="--dns-result-order=ipv4first" npm run deploy:staging
 
 Entrambi gli script nel `package.json` puntano a `wrangler.staging.jsonc`. Il secondo distribuisce il Worker `lunar-staging`, non `quiet-pine-4913`. Leggi l'URL `workers.dev` restituito dal deploy: il sottodominio dipende dall'account Cloudflare e non va indovinato.
 
+## 6. Smoke test staging
+
+Sostituisci l'URL con quello mostrato da Wrangler:
+
+```bash
+STAGING_URL="https://lunar-staging.<account-subdomain>.workers.dev"
+curl -fsS "$STAGING_URL/api/health"
+curl -fsS "$STAGING_URL/api/catalog"
+curl -fsSI "$STAGING_URL/"
+```
+
+Risultati attesi:
+- `/api/health`: HTTP 200 e `"database":"connected"`;
+- `/api/catalog`: HTTP 200 con `apps` (può essere un array vuoto);
+- `/`: HTTP 200 e pagina pubblica servita dagli asset del Worker.
+
+Apri poi `/?admin` sul dominio staging, esegui il login con il nuovo `ADMIN_TOKEN` e verifica che il pannello riesca a leggere le release del repository staging. Prima di caricare file reali, usa un'app di test e asset non destinati alla produzione. Non pubblicare un'app di test nel catalogo pubblico di produzione.
+
+
 ## 7. Smoke test HTTP reale (senza mock)
 
 Dopo il deploy, imposta l'URL staging esattamente come mostrato da Wrangler e verifica l'app di prova già pubblicata:
@@ -119,25 +138,7 @@ node --test test/staging.integration.test.js
 
 Per una postazione Windows usa `LUNAR_TEST_PLATFORM="windows"`. Per un controllo rapido non viene scaricato l'intero pacchetto; il test Range legge soltanto il primo byte.
 
-## 6. Smoke test staging
-
-Sostituisci l'URL con quello mostrato da Wrangler:
-
-```bash
-STAGING_URL="https://lunar-staging.<account-subdomain>.workers.dev"
-curl -fsS "$STAGING_URL/api/health"
-curl -fsS "$STAGING_URL/api/catalog"
-curl -fsSI "$STAGING_URL/"
-```
-
-Risultati attesi:
-- `/api/health`: HTTP 200 e `"database":"connected"`;
-- `/api/catalog`: HTTP 200 con `apps` (può essere un array vuoto);
-- `/`: HTTP 200 e pagina pubblica servita dagli asset del Worker.
-
-Apri poi `/?admin` sul dominio staging, esegui il login con il nuovo `ADMIN_TOKEN` e verifica che il pannello riesca a leggere le release del repository staging. Prima di caricare file reali, usa un'app di test e asset non destinati alla produzione. Non pubblicare un'app di test nel catalogo pubblico di produzione.
-
-## 7. Commit della sola configurazione non segreta
+## 8. Commit della sola configurazione non segreta
 
 Dopo aver controllato il diff, puoi committare il solo file `worker/wrangler.staging.jsonc` sul ramo `fix/lunar-audit`. Non aggiungere file locali di credenziali, `.dev.vars`, token o output con segreti.
 
